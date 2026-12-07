@@ -43,3 +43,20 @@
   available_from: "2027-05"
   exclude_mid_level: true    # JEV has called Microsoft "Software Engineer II" new-grad; a numbered level II+ title is not
   priority: { 1: default, 2: default }
+
+# Accounting and finance student roles (internships, co-ops, summer students) for a commerce student graduating fall 2027.
+# Every new one in Canada (or remote within Canada) is sent, at any company, to a separate ntfy topic (NTFY_TOPIC_FIN);
+# only postings for a term that has already passed (e.g. "Summer 2026") are skipped. See pipeline/finance.ts.
+- name: fin-internships
+  track: fin
+  topic_env: NTFY_TOPIC_FIN
+  countries: [CA]
+  remote_ok: true
+  levels: [intern]
+  grad_years: [null]
+  role_types: [other]
+  tiers: [1, 2, 3]
+  exclude_work_auth: []
+  min_term_year: 2027
+  max_term_year: 2027 # graduates Fall 2027: a Summer 2028 internship is too late
+  priority: { 1: default, 2: default, 3: default }

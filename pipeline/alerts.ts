@@ -1,5 +1,6 @@
 import type { AlertRule } from "./config.js";
 import { isMidLevelTitle } from "./classify.js";
+import { termYear, titleTerm } from "./finance.js";
 import type { Http, Job } from "./types.js";
 
 export type NtfyMessage = { title: string; message: string; click: string; priority: 1 | 2 | 3 | 4 | 5; ids: string[] };
@@ -14,8 +15,21 @@ function countryMatches(job: Job, rule: AlertRule): boolean {
   return job.remoteRegions.length === 0 || job.remoteRegions.some((r) => (rule.countries as string[]).includes(r));
 }
 
+/**
+ * Year limits look only at a term the title names: a description also mentions school years ("returning to studies in
+ * Fall 2026") and posting dates. No term in the title still matches.
+ */
+function termYearFits(job: Job, rule: AlertRule): boolean {
+  if (rule.min_term_year === undefined && rule.max_term_year === undefined) return true;
+  const year = termYear(titleTerm(job.title));
+  if (year === null) return true;
+  return year >= (rule.min_term_year ?? -Infinity) && year <= (rule.max_term_year ?? Infinity);
+}
+
 export function matchesRule(job: Job, rule: AlertRule): boolean {
   return (
+    (rule.track ?? "swe") === (job.track ?? "swe") &&
+    termYearFits(job, rule) &&
     job.closedAt === null &&
     job.linkStatus !== "dead" &&
     countryMatches(job, rule) &&
@@ -46,13 +60,16 @@ export function planNotifications(newJobs: Job[], rules: AlertRule[], siteUrl: s
   const alertedIds = matched.map((m) => m.job.id);
 
   if (matched.length > DIGEST_THRESHOLD) {
-    const top = [...matched].sort((a, b) => a.job.tier - b.job.tier || b.job.postedAt.localeCompare(a.job.postedAt)).slice(0, 3);
+    // Internship digests list more lines: every posting matters there, and there is no tier to rank by.
+    const allFin = matched.every((m) => m.job.track === "fin");
+    const shown = allFin ? 8 : 3;
+    const top = [...matched].sort((a, b) => a.job.tier - b.job.tier || b.job.postedAt.localeCompare(a.job.postedAt)).slice(0, shown);
     const priority = Math.max(...matched.map((m) => priorityFor(m.job, m.rule))) as NtfyMessage["priority"];
     return {
       alertedIds,
       messages: [{
-        title: `${matched.length} new job matches`,
-        message: top.map(({ job }) => `${job.company}: ${job.title} (${job.locations[0] ?? "?"})${fitNote(job)}`).join("\n"),
+        title: allFin ? `${matched.length} new internships` : `${matched.length} new job matches`,
+        message: [...top.map(({ job }) => `${job.company}: ${job.title} (${job.locations[0] ?? "?"})${fitNote(job)}`), ...(allFin && matched.length > shown ? [`+${matched.length - shown} more on the site`] : [])].join("\n"),
         click: siteUrl, priority, ids: alertedIds,
       }],
     };
@@ -62,7 +79,9 @@ export function planNotifications(newJobs: Job[], rules: AlertRule[], siteUrl: s
     alertedIds,
     messages: matched.map(({ job, rule }) => ({
       title: `${job.company}: ${job.title}`,
-      message: `${job.locations.slice(0, 2).join("; ") || "location n/a"} · tier ${job.tier} · ${job.level}${job.gradYear ? ` ${job.gradYear}` : ""}${fitNote(job)}`,
+      message: job.track === "fin"
+        ? `${job.locations.slice(0, 2).join("; ") || "location n/a"} · ${job.area ?? "finance"}${job.term ? ` · ${job.term}` : ""}`
+        : `${job.locations.slice(0, 2).join("; ") || "location n/a"} · tier ${job.tier} · ${job.level}${job.gradYear ? ` ${job.gradYear}` : ""}${fitNote(job)}`,
       click: job.url, priority: priorityFor(job, rule), ids: [job.id],
     })),
   };
@@ -90,9 +109,9 @@ export function planCatchUp(jobs: Job[], rules: AlertRule[], siteUrl: string): N
 }
 
 /** Sends via ntfy's JSON API (so non-ASCII titles are safe). Returns the ids that were actually delivered. */
-export async function sendNtfy(http: Http, topic: string | undefined, messages: NtfyMessage[]): Promise<{ sentIds: string[] }> {
+export async function sendNtfy(http: Http, topic: string | undefined, messages: NtfyMessage[], topicEnv = "NTFY_TOPIC"): Promise<{ sentIds: string[] }> {
   if (!topic) {
-    if (messages.length > 0) console.warn(`NTFY_TOPIC is not set: skipping ${messages.length} notification(s)`);
+    if (messages.length > 0) console.warn(`${topicEnv} is not set: skipping ${messages.length} notification(s)`);
     return { sentIds: [] };
   }
   const sentIds: string[] = [];

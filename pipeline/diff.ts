@@ -1,4 +1,4 @@
-import { dedupe, fuzzyKey } from "./dedupe.js";
+import { dedupe, fuzzyKey, reqKey } from "./dedupe.js";
 import { canonicalUrl } from "./normalize.js";
 import type { Job, SourceHealth } from "./types.js";
 
@@ -33,7 +33,8 @@ export function mergeRun(prev: State, runs: SourceRun[], now: Date): { jobs: Job
       problem = `suspicious drop: ${prevCount} -> ${run.jobs.length} jobs`;
     }
     if (problem === null) {
-      health.push({ source: run.source, status: "ok", lastSuccessAt: nowIso, jobCount: run.jobs.length });
+      // An ok run can still report a problem (e.g. "40/93 companies failed"): keep it visible on the site.
+      health.push({ source: run.source, status: "ok", lastSuccessAt: nowIso, jobCount: run.jobs.length, ...(run.error ? { error: run.error } : {}) });
     } else {
       stale.add(run.source);
       const everSucceeded = before?.lastSuccessAt != null;
@@ -52,9 +53,11 @@ export function mergeRun(prev: State, runs: SourceRun[], now: Date): { jobs: Job
   const prevAll = [...prevActive, ...prevClosed];
   const byId = new Map(prevAll.map((p) => [p.id, p]));
   const byUrl = new Map(prevAll.map((p) => [canonicalUrl(p.url), p]));
+  const byReq = new Map(prevAll.flatMap((p) => { const k = reqKey(p); return k ? [[k, p] as const] : []; }));
   const matched = new Set<string>();
   const pairs: { job: Job; prev: Job | undefined }[] = fresh.map((job) => {
-    const p = byId.get(job.id) ?? byUrl.get(canonicalUrl(job.url));
+    const k = reqKey(job);
+    const p = byId.get(job.id) ?? byUrl.get(canonicalUrl(job.url)) ?? (k ? byReq.get(k) : undefined);
     if (p && !matched.has(p.id)) matched.add(p.id);
     return { job, prev: p && matched.has(p.id) ? p : undefined };
   });

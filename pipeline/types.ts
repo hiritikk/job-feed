@@ -1,6 +1,8 @@
 export type Country = "CA" | "US" | "GB" | "EU" | "OTHER";
 export type RoleType = "sde" | "ml-ai" | "backend" | "fullstack" | "infra" | "data" | "other";
-export type Level = "new-grad" | "early-career" | "other";
+export type Level = "new-grad" | "early-career" | "intern" | "other";
+/** swe: software new-grad roles (the default); fin: accounting and finance student roles (see pipeline/finance.ts). */
+export type Track = "swe" | "fin";
 export type WorkAuth = "none" | "restricted" | "no-sponsorship" | "sponsors" | "unknown";
 export type RemoteMode = "remote" | "hybrid" | "onsite" | "unknown";
 export type Tier = 1 | 2 | 3;
@@ -45,6 +47,13 @@ export type Job = {
   snippet: string;
   /** Absent until the posting has been rated (and always absent when fit ratings are off). */
   fit?: Fit;
+  /** Employer requisition id (see RawJob.reqId); absent when the source has none. */
+  reqId?: string;
+  /** Absent on software postings and on data published before tracks existed. */
+  track?: Track;
+  /** fin track: the area (audit, tax, banking, ...) and the work term the posting names ("Summer 2027"), if any. */
+  area?: string;
+  term?: string | null;
 };
 
 export type RawJob = {
@@ -60,6 +69,9 @@ export type RawJob = {
   descriptionHtml?: string;
   remoteHint?: boolean;
   sponsorshipHint?: string;
+  /** The employer's requisition id when the source exposes one (Workday, Phenom): the same opening carries it on every
+   * site the employer runs, so it identifies duplicates across sources and across an employer's campus and main sites. */
+  reqId?: string;
 };
 
 export type SourceHealth = {
@@ -77,7 +89,7 @@ export type Http = {
 
 export type CompanyEntry = {
   name: string;
-  ats: "greenhouse" | "lever" | "ashby" | "workday" | "workable" | "smartrecruiters" | "bamboohr" | "recruitee" | "rippling" | "custom";
+  ats: "greenhouse" | "lever" | "ashby" | "workday" | "workable" | "smartrecruiters" | "bamboohr" | "recruitee" | "rippling" | "phenom" | "custom";
   slug: string;
   tier: Tier;
   site?: string;

@@ -9,7 +9,7 @@ const tier = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 const companySchema = z
   .object({
     name: z.string().min(1),
-    ats: z.enum(["greenhouse", "lever", "ashby", "workday", "workable", "smartrecruiters", "bamboohr", "recruitee", "rippling", "custom"]),
+    ats: z.enum(["greenhouse", "lever", "ashby", "workday", "workable", "smartrecruiters", "bamboohr", "recruitee", "rippling", "phenom", "custom"]),
     slug: z.string().min(1),
     tier,
     site: z.string().optional(),
@@ -24,7 +24,7 @@ const alertRuleSchema = z.object({
   name: z.string(),
   countries: z.array(z.enum(["CA", "US", "GB", "EU", "OTHER"])),
   remote_ok: z.boolean(),
-  levels: z.array(z.enum(["new-grad", "early-career", "other"])),
+  levels: z.array(z.enum(["new-grad", "early-career", "intern", "other"])),
   grad_years: z.array(z.number().int().nullable()),
   role_types: z.array(z.enum(["sde", "ml-ai", "backend", "fullstack", "infra", "data", "other"])),
   tiers: z.array(tier),
@@ -33,7 +33,13 @@ const alertRuleSchema = z.object({
   min_fit: z.number().min(0).max(1).optional(),
   available_from: z.string().regex(/^\d{4}-\d{2}$/, "use YYYY-MM").optional(),
   exclude_mid_level: z.boolean().optional(),
+  track: z.enum(["swe", "fin"]).optional(),
+  topic_env: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional(),
+  min_term_year: z.number().int().optional(),
+  max_term_year: z.number().int().optional(),
   priority: z.record(z.string(), z.enum(["high", "default", "low"])),
+}).refine((r) => (r.track ?? "swe") === "swe" || r.topic_env !== undefined, {
+  message: "a rule for another track needs its own topic_env, or its alerts would go to the software topic",
 });
 
 export type AlertRule = {
@@ -53,6 +59,13 @@ export type AlertRule = {
   exclude_mid_level?: boolean;
   /** When set, only postings JEV has read as new-grad level, not ruled out, and rated at or above this score match. Unrated postings never do. */
   min_fit?: number;
+  /** Which track the rule is for (default swe); a rule never matches postings of the other track. */
+  track?: "swe" | "fin";
+  /** Environment variable holding the ntfy topic this rule's alerts go to (default NTFY_TOPIC). */
+  topic_env?: string;
+  /** When set, a posting whose title names a work term in an earlier year does not match (no term in the title still matches). */
+  min_term_year?: number;
+  max_term_year?: number;
   priority: Record<string, "high" | "default" | "low">;
 };
 

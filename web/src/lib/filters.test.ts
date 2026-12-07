@@ -1,5 +1,6 @@
 import { describe, test, expect } from "vitest";
-import { activeFilterCount, applyFilters, cityOptions, defaultFilters, filtersToSearch, isNewSince, searchToFilters, type Filters } from "./filters";
+import { activeFilterCount, applyFilters, cityOptions, defaultFilters, filtersToSearch, isNewSince, searchToFilters, termOptions, type Filters } from "./filters";
+import type { Job } from "./types";
 import { NOW, hoursAgo, makeJob } from "./testJob";
 
 const f = (over: Partial<Filters> = {}): Filters => ({ ...defaultFilters(), ...over });
@@ -172,5 +173,41 @@ describe("hide applied", () => {
     expect(filtersToSearch(f({ hideApplied: true }))).toBe("?applied=hide");
     expect(searchToFilters("?applied=hide").hideApplied).toBe(true);
     expect(activeFilterCount(f({ hideApplied: true }))).toBe(1);
+  });
+});
+
+describe("finance and accounting internships view", () => {
+  const now = new Date("2026-12-06T12:00:00Z");
+  const fin = (id: string, over: Partial<Job> = {}): Job => makeJob({ id, track: "fin", level: "intern", roleType: "other", area: "audit", term: "Summer 2027", tier: 3, ...over });
+  const swe = makeJob({ id: "swe" });
+  const jobs = [swe, fin("a"), fin("t", { area: "tax", term: null }), fin("old", { term: "Summer 2026" }), fin("us", { countries: ["US"], cities: ["New York"] })];
+
+  test("each view lists only its own track", () => {
+    expect(applyFilters(jobs, defaultFilters(), now).map((j) => j.id)).toEqual(["swe"]);
+    expect(applyFilters(jobs, defaultFilters("fin"), now).map((j) => j.id).sort()).toEqual(["a", "old", "t"]);
+  });
+
+  test("area and term filters; 'none' is no term stated, 'earlier' is a past year", () => {
+    const f = defaultFilters("fin");
+    expect(applyFilters(jobs, { ...f, areas: ["tax"] }, now).map((j) => j.id)).toEqual(["t"]);
+    expect(applyFilters(jobs, { ...f, terms: ["Summer 2027", "none"] }, now).map((j) => j.id).sort()).toEqual(["a", "t"]);
+    expect(applyFilters(jobs, { ...f, terms: ["earlier"] }, now).map((j) => j.id)).toEqual(["old"]);
+    const spring = { ...jobs.find((j) => j.id === "t")!, id: "spring", term: "Spring 2027" };
+    expect(applyFilters([...jobs, spring], { ...f, terms: ["later"] }, now).map((j) => j.id)).toEqual(["spring"]);
+  });
+
+  test("term chips follow the hiring season", () => {
+    expect(termOptions(now).map(([k]) => k)).toEqual(["Winter 2027", "Summer 2027", "Fall 2027", "Winter 2028", "later", "none", "earlier"]);
+    expect(termOptions(new Date("2027-03-01T00:00:00Z"))[1][0]).toBe("Summer 2027");
+  });
+
+  test("the view, areas and terms survive the URL, and the software view's URL is unchanged", () => {
+    const f = { ...defaultFilters("fin"), areas: ["audit", "tax"], terms: ["Summer 2027"] };
+    const search = filtersToSearch(f);
+    expect(search).toContain("view=fin");
+    expect(searchToFilters(search)).toEqual(f);
+    expect(filtersToSearch(defaultFilters())).toBe("");
+    expect(searchToFilters("?view=fin")).toEqual(defaultFilters("fin"));
+    expect(activeFilterCount(defaultFilters("fin"))).toBe(0);
   });
 });

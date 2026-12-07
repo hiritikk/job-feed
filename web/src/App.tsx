@@ -56,6 +56,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    document.title = filters.view === "fin" ? "Finance and accounting internships" : "Early-career jobs";
+  }, [filters.view]);
+
+  useEffect(() => {
     const search = filtersToSearch(filters);
     window.history.replaceState(null, "", search || window.location.pathname);
     setLimit(PAGE);
@@ -63,7 +67,7 @@ export function App() {
 
   const jobs = load.status === "ready" ? load.file.jobs : [];
   const matches = useMemo(() => applyFilters(jobs, filters, now, applied), [jobs, filters, now, applied]);
-  const sources = useMemo(() => [...new Set(jobs.flatMap((j) => j.sources))].sort(), [jobs]);
+  const sources = useMemo(() => [...new Set(jobs.filter((j) => (j.track ?? "swe") === filters.view).flatMap((j) => j.sources))].sort(), [jobs, filters.view]);
   const newCount = useMemo(() => matches.filter((j) => isNewSince(j, lastVisit)).length, [matches, lastVisit]);
   const closeDrawer = useCallback(() => setOpen(null), []);
   const onToggleApplied = useCallback((job: Job) => {
@@ -85,7 +89,15 @@ export function App() {
     <div className="app">
       <header className="top">
         <div className="brand">
-          <h1>Early-career jobs</h1>
+          <nav className="views" aria-label="Job lists">
+            <button type="button" aria-pressed={filters.view === "swe"} className={filters.view === "swe" ? "view on" : "view"} onClick={() => filters.view !== "swe" && setFilters(defaultFilters("swe"))}>
+              Software new grad
+            </button>
+            <button type="button" aria-pressed={filters.view === "fin"} className={filters.view === "fin" ? "view on" : "view"} onClick={() => filters.view !== "fin" && setFilters(defaultFilters("fin"))}>
+              Finance and accounting internships
+            </button>
+          </nav>
+          <h1>{filters.view === "fin" ? "Finance and accounting internships" : "Early-career jobs"}</h1>
           <p>
             {load.status === "ready" ? (
               <>
@@ -121,8 +133,8 @@ export function App() {
           {load.status === "ready" && matches.length === 0 && (
             <div className="state">
               <h2>No jobs match these filters</h2>
-              <p>{jobs.length === 0 ? "The feed is empty right now. The next refresh runs within 30 minutes." : "Widen the location, level or posting-date filters, or reset them."}</p>
-              <button type="button" onClick={() => setFilters(defaultFilters())}>Reset filters</button>
+              <p>{jobs.length === 0 ? "The feed is empty right now. The next refresh runs within 30 minutes." : filters.view === "fin" ? "Widen the term, area, location or posting-date filters, or reset them." : "Widen the location, level or posting-date filters, or reset them."}</p>
+              <button type="button" onClick={() => setFilters(defaultFilters(filters.view))}>Reset filters</button>
             </div>
           )}
           {matches.length > 0 && (
@@ -156,6 +168,11 @@ export function App() {
               <li>Open a job to see how its link was checked. Broken links are hidden.</li>
             </ul>
           </details>
+          {filters.view === "fin" && (
+            <p>
+              Many internships here come from <a href="https://coawp.com" target="_blank" rel="noopener noreferrer">coawp.com</a>, which lists Canadian finance and accounting internships and co-ops.
+            </p>
+          )}
           <SourcePanel sources={load.file.sources} now={now} />
         </footer>
       )}

@@ -214,6 +214,6 @@ describe("fetchMeta (sitemap + JobPosting structured data)", () => {
 
 describe("bigTechAdapters", () => {
   test("exposes one adapter per big-tech source", () => {
-    expect(Object.keys(bigTechAdapters(fixed({}))).sort()).toEqual(["amazon", "apple", "google", "meta", "microsoft", "netflix", "oracle"]);
+    expect(Object.keys(bigTechAdapters(fixed({}))).sort()).toEqual(["amazon", "apple", "atlassian", "google", "meta", "microsoft", "netflix", "oracle"]);
   });
 });

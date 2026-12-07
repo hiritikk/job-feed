@@ -94,3 +94,26 @@ describe("dedupe", () => {
     expect(dedupe([])).toEqual([]);
   });
 });
+
+describe("dedupe by requisition id", () => {
+  test("the same requisition on Workday and Phenom merges even when the locations differ", () => {
+    const out = dedupe([
+      job({ source: "workday", url: "https://bmo.wd3.myworkdayjobs.com/External/job/x_R1", company: "BMO", reqId: "R1", locations: ["Canada"] }),
+      job({ source: "phenom", url: "https://jobs.bmo.com/ca/en/job/R1/x", company: "BMO", reqId: "R1", locations: ["Waterloo, Ontario, Canada"] }),
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0].sources.sort()).toEqual(["phenom", "workday"]);
+  });
+  test("a campus site and the main site listing one requisition merge, even from the same source", () => {
+    expect(dedupe([
+      job({ source: "workday", url: "https://cibc.wd3.myworkdayjobs.com/search/job/x_R9", company: "CIBC", reqId: "R9" }),
+      job({ source: "workday", url: "https://cibc.wd3.myworkdayjobs.com/campus/job/x_R9", company: "CIBC", reqId: "R9" }),
+    ])).toHaveLength(1);
+  });
+  test("the same id at two different employers stays two jobs", () => {
+    expect(dedupe([
+      job({ source: "workday", url: "https://a.example/1", company: "BMO", reqId: "R1" }),
+      job({ source: "workday", url: "https://b.example/1", company: "TD", reqId: "R1" }),
+    ])).toHaveLength(2);
+  });
+});

@@ -11,6 +11,7 @@ adzuna: true
 jooble: true
 # Big-tech career sites (own JSON endpoints, honest User-Agent, >= 1 s between requests)
 amazon: true
+atlassian: true
 apple: true
 google: true
 meta: true
@@ -25,3 +26,5 @@ jobright: true
 speedyapply_ai: true
 ambicuity: true
 applyguy: true
+# Finance and accounting internships (Canada); credit coawp.com wherever its rows show
+coawp: true

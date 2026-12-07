@@ -174,6 +174,83 @@ describe("runPipeline", () => {
     expect(file.sources.find((s) => s.source === "greenhouse")!.status).toBe("ok");
   });
 
+  test("a finance internship alerts the internship topic only, and a software job alerts the software topic only", async () => {
+    const env = { NTFY_TOPIC: "swe-topic", NTFY_TOPIC_FIN: "fin-topic" };
+    await ctx.run(t0, { greenhouse: async () => [raw(1)] }, env); ctx.ntfy.length = 0; // first run: backlog digest
+    await ctx.run(later(30), { greenhouse: async () => [raw(1), raw(2), raw(3, { title: "Audit Intern - Summer 2027", locations: ["Edmonton, AB"] })] }, env);
+    expect(ctx.ntfy.map((m) => [m.topic, m.title])).toEqual([
+      ["swe-topic", "Acme: Software Engineer, New Grad 2"],
+      ["fin-topic", "Acme: Audit Intern - Summer 2027"],
+    ]);
+    expect(ctx.ntfy[1].message).toBe("Edmonton, AB · audit · Summer 2027");
+    const fin = ctx.read().jobs.find((j) => j.title.startsWith("Audit"))!;
+    expect(fin).toMatchObject({ track: "fin", area: "audit", term: "Summer 2027" });
+    expect(fin.fit).toBeUndefined();
+  });
+
+  test("without an internship topic, internship matches wait (and are retried) while software alerts still go out", async () => {
+    await ctx.run(t0, { greenhouse: async () => [raw(1)] }); ctx.ntfy.length = 0;
+    const jobs = [raw(1), raw(2), raw(3, { title: "Tax Co-op Student", locations: ["Calgary, AB"] })];
+    await ctx.run(later(30), { greenhouse: async () => jobs });
+    expect(ctx.ntfy.map((m) => m.topic)).toEqual(["t"]);
+    await ctx.run(later(60), { greenhouse: async () => jobs }, { NTFY_TOPIC: "t", NTFY_TOPIC_FIN: "f" });
+    expect(ctx.ntfy.map((m) => [m.topic, m.title])).toEqual([["t", "Acme: Software Engineer, New Grad 2"], ["f", "Acme: Tax Co-op Student"]]);
+  });
+
+  test("a family out of time starts no more boards; the boards it skipped keep their jobs open", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "run-budget-"));
+    const job = (slug: string) => ({ jobs: [{ id: slug.length, title: "Software Engineer, New Grad", absolute_url: `https://boards.greenhouse.io/${slug}/jobs/1`, location: { name: "Toronto, ON" }, first_published: "2026-10-27T08:00:00Z", content: "" }] });
+    let clock = 0;
+    const fetched: string[] = [];
+    const http: Http = { json: async (url: string) => { const slug = /boards\/([^/]+)\/jobs/.exec(url)![1]; fetched.push(slug); clock += 60_000; return job(slug) as never; }, text: async () => "" };
+    const entries: CompanyEntry[] = ["a", "bb", "ccc"].map((slug) => ({ name: slug, ats: "greenhouse", slug, tier: 1 }));
+    const probe: Probe = async (url) => ({ status: 200, finalUrl: url });
+    const go = (now: Date, budget: number) => runPipeline({ dataDir, now, http, probe, env: {}, companies: entries, rules, siteUrl: "https://s.app", sources: {}, clock: () => clock, familyBudgetMs: { greenhouse: budget } });
+    await go(t0, Infinity);
+    fetched.length = 0;
+    await go(later(30), 30_000); // the first board uses up the budget
+    expect(fetched).toHaveLength(1);
+    const file = JSON.parse(readFileSync(join(dataDir, "jobs.json"), "utf8")) as JobsFile;
+    expect(file.jobs.filter((j) => j.closedAt === null)).toHaveLength(3);
+  });
+
+  test("a company listed twice keeps its best tier, whichever file lists it last", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "run-tier-"));
+    const listed: CompanyEntry[] = [{ name: "Snowflake", ats: "ashby", slug: "snowflake", tier: 1 }, { name: "snowflake", ats: "ashby", slug: "snowflake-auto", tier: 3 }];
+    const probe: Probe = async (url) => ({ status: 200, finalUrl: url });
+    await runPipeline({ dataDir, now: t0, http: { json: async () => ({}) as never, text: async () => "" }, probe, env: {}, companies: listed, rules, siteUrl: "https://s.app", sources: {},
+      adapterOverrides: { ashby: async () => [raw(1, { source: "ashby", company: "Snowflake" })] } });
+    const file = JSON.parse(readFileSync(join(dataDir, "jobs.json"), "utf8")) as JobsFile;
+    expect(file.jobs[0].tier).toBe(1);
+  });
+
+  test("when most boards of a family fail, new jobs from the boards that answered are still published (the Workday outage of 2026-11-15)", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "run-partial-"));
+    const job = (id: number, slug: string) => ({ id, title: "Software Engineer, New Grad", absolute_url: `https://boards.greenhouse.io/${slug}/jobs/${id}`, location: { name: "Toronto, ON" }, first_published: "2026-10-27T08:00:00Z", content: "" });
+    const answering = { jobs: [job(1, "ok")] };
+    const down = new Set(["a", "b", "c"]);
+    const http: Http = {
+      json: async (url: string) => {
+        const slug = /boards\/([^/]+)\/jobs/.exec(url)?.[1] ?? "";
+        if (down.has(slug)) throw new Error("HTTP 429");
+        return (slug === "ok" ? answering : { jobs: [job(10 + slug.charCodeAt(0), slug)] }) as never;
+      },
+      text: async () => "",
+    };
+    const entries: CompanyEntry[] = ["ok", "a", "b", "c"].map((slug) => ({ name: slug.toUpperCase(), ats: "greenhouse", slug, tier: 1 }));
+    const probe: Probe = async (url) => ({ status: 200, finalUrl: url });
+    const go = (now: Date) => runPipeline({ dataDir, now, http, probe, env: {}, companies: entries, rules, siteUrl: "https://s.app", sources: {} });
+    down.clear();
+    await go(t0);
+    ["a", "b", "c"].forEach((s) => down.add(s));
+    answering.jobs.push(job(2, "ok"));
+    await go(later(30));
+    const file = JSON.parse(readFileSync(join(dataDir, "jobs.json"), "utf8")) as JobsFile;
+    expect(file.jobs.map((j) => j.url)).toContain("https://boards.greenhouse.io/ok/jobs/2");
+    expect(file.jobs.filter((j) => j.closedAt === null)).toHaveLength(5); // the failed boards' jobs are kept open
+    expect(file.sources.find((s) => s.source === "greenhouse")).toMatchObject({ status: "ok", error: "3/4 companies failed" });
+  });
+
   test("minor boards are refreshed in rotating shards; skipped boards keep their jobs and stay open", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "run-shard-"));
     const fetched: string[] = [];

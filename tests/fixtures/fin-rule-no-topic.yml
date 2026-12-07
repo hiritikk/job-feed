@@ -1,0 +1,10 @@
+- name: fin
+  track: fin
+  countries: [CA]
+  remote_ok: true
+  levels: [intern]
+  grad_years: [null]
+  role_types: [other]
+  tiers: [1, 2, 3]
+  exclude_work_auth: []
+  priority: { 1: default }

@@ -113,7 +113,7 @@ async function main(): Promise<void> {
           : ats === "lever" ? await fetchLever(entry, http)
           : ats === "ashby" ? await fetchAshby(entry, http)
           : ats === "bamboohr" ? await fetchBambooHr(entry, http)
-          : await fetchWorkday(entry, http, { queries: ["software engineer"], maxPages: 1, now });
+          : await fetchWorkday(entry, http, { maxPages: 1, now });
         record = { key: `${ats}:${id.toLowerCase()}`, ats, id, score: scoreBoard(raws, now) };
       } catch (err) {
         const message = (err as Error).message;

@@ -165,3 +165,23 @@ describe("mergeRun", () => {
     expect(moved.jobs[0].resolvedUrl).toBeNull();
   });
 });
+
+describe("mergeRun with requisition ids", () => {
+  test("a Workday board that failed (its job carried) and a fresh Phenom copy of the same requisition stay one job, not a new one", () => {
+    const merged = job(1, { source: "workday", sources: ["workday", "phenom"], company: "BMO", reqId: "R1", firstSeenAt: iso(3), lastSeenAt: iso(0) });
+    const prev: State = { jobs: [merged], alerted: [merged.id], health: {
+      workday: { source: "workday", status: "ok", lastSuccessAt: iso(1), jobCount: 1 }, phenom: { source: "phenom", status: "ok", lastSuccessAt: iso(1), jobCount: 1 } } };
+    const phenomCopy = job(2, { source: "phenom", company: "BMO", reqId: "R1", locations: ["Waterloo, Ontario, Canada"] });
+    const r = mergeRun(prev, [okRun("workday", [merged]), { source: "phenom", ok: true, complete: false, jobs: [phenomCopy] }], NOW);
+    expect(r.newJobs).toHaveLength(0);
+    expect(r.jobs.filter((j) => !j.closedAt)).toHaveLength(1);
+    expect(r.jobs[0].id).toBe(merged.id);
+  });
+
+  test("a job that reappears under another source with the same requisition id keeps its identity", () => {
+    const old = job(1, { source: "workday", company: "BMO", reqId: "R1", firstSeenAt: iso(5) });
+    const r = mergeRun(stateOf([old], "workday"), [okRun("phenom", [job(2, { source: "phenom", company: "BMO", reqId: "R1" })])], NOW);
+    expect(r.newJobs).toHaveLength(0);
+    expect(r.jobs.find((j) => !j.closedAt)!.firstSeenAt).toBe(iso(5));
+  });
+});

@@ -1,7 +1,11 @@
 import { fitLabel, formatApplied, formatWhen, isPostedToday } from "../lib/format";
 import type { Job } from "../lib/types";
 
-const LEVEL_TEXT = { "new-grad": "New grad", "early-career": "Early career" } as const;
+const LEVEL_TEXT = { "new-grad": "New grad", "early-career": "Early career", intern: "Internship" } as const;
+export const AREA_TEXT: Record<string, string> = {
+  audit: "Audit", tax: "Tax", advisory: "Advisory", accounting: "Accounting", finance: "Finance", banking: "Banking",
+  investments: "Investments", "insurance-risk": "Insurance and risk", business: "Business",
+};
 const REGION_TEXT: Record<string, string> = { CA: "Canada", US: "the US", GB: "the UK", EU: "Europe", OTHER: "other regions" };
 
 export const applyUrl = (job: Job): string => job.resolvedUrl ?? job.url;
@@ -10,7 +14,9 @@ export const applyUrl = (job: Job): string => job.resolvedUrl ?? job.url;
 export function JobRow({ job, now, isNew, applied, onOpen, onToggleApplied }: { job: Job; now: Date; isNew: boolean; applied: string | null; onOpen: (job: Job) => void; onToggleApplied: (job: Job) => void }) {
   const when = formatWhen(job, now);
   const where = job.cities.length > 0 ? job.cities.slice(0, 3).join(", ") + (job.cities.length > 3 ? ` +${job.cities.length - 3}` : "") : job.locations[0] ?? "Location not stated";
-  const level = job.level === "other" ? null : LEVEL_TEXT[job.level] + (job.gradYear ? ` ${job.gradYear}` : "");
+  const level = job.track === "fin"
+    ? [AREA_TEXT[job.area ?? ""] ?? job.area, job.term].filter(Boolean).join(" · ") || null
+    : job.level === "other" ? null : LEVEL_TEXT[job.level] + (job.gradYear ? ` ${job.gradYear}` : "");
   const remote = job.remote === "remote" ? `Remote${job.remoteRegions.length ? ` in ${job.remoteRegions.map((r) => REGION_TEXT[r] ?? r).join(", ")}` : ""}` : job.remote === "hybrid" ? "Hybrid" : null;
   const dead = job.linkStatus === "dead";
   const fit = fitLabel(job);

@@ -1,8 +1,13 @@
-import type { Country, Job, Level, RoleType, Tier } from "./types";
+import type { Country, Job, Level, RoleType, Tier, Track } from "./types";
 
 export type LocationKey = "CA" | "REMOTE" | "US" | "GB" | "EU" | "OTHER";
 export type SortKey = "posted" | "found" | "fit";
 export type Filters = {
+  /** Which list: software new-grad jobs (swe) or accounting and finance internships (fin). */
+  view: Track;
+  /** fin view: areas (audit, tax, ...) and terms ("Summer 2027", "none" for no term stated, "earlier" for past years). */
+  areas: string[];
+  terms: string[];
   locations: LocationKey[];
   cities: string[];
   roleTypes: RoleType[];
@@ -24,7 +29,29 @@ export const LEVELS: Level[] = ["new-grad", "early-career", "other"];
 const DAYS = [1, 3, 7, 30] as const;
 const DAY_MS = 86_400_000;
 
-export const defaultFilters = (): Filters => ({
+export const FIN_AREAS: [string, string][] = [
+  ["audit", "Audit and assurance"], ["tax", "Tax"], ["advisory", "Advisory and deals"], ["accounting", "Accounting"], ["finance", "Finance and FP&A"],
+  ["banking", "Banking and markets"], ["investments", "Investments"], ["insurance-risk", "Insurance and risk"], ["business", "Business and commerce"],
+];
+/** The term chips: the coming year's seasons, then postings that name no term, then anything from an earlier year. */
+export const termOptions = (now: Date): [string, string][] => {
+  const y = now.getUTCFullYear() + (now.getUTCMonth() >= 8 ? 1 : 0); // from September on, next year's terms are the ones being hired for
+  return [[`Winter ${y}`, `Winter ${y}`], [`Summer ${y}`, `Summer ${y}`], [`Fall ${y}`, `Fall ${y}`], [`Winter ${y + 1}`, `Winter ${y + 1}`], ["later", "Other terms"], ["none", "Term not stated"], ["earlier", "Earlier terms"]];
+};
+const termKey = (job: Job, now: Date): string => {
+  if (!job.term) return "none";
+  const year = Number(/\d{4}/.exec(job.term)?.[0]);
+  const first = Number(/\d{4}/.exec(termOptions(now)[0][0])?.[0]);
+  if (year < first) return "earlier";
+  // Spring terms and terms past the chips ("Summer 2028") fall under one "Other terms" chip.
+  return termOptions(now).some(([key]) => key === job.term) ? job.term : "later";
+};
+
+export const defaultFilters = (view: Track = "swe"): Filters => (view === "fin" ? {
+  view, areas: [], terms: [], locations: ["CA", "REMOTE"], cities: [], roleTypes: [], levels: [], gradYears: [],
+  tiers: [1, 2, 3], sources: [], postedWithinDays: null, hideRestricted: false, includeClosed: false, hideApplied: false, sort: "posted", q: "",
+} : {
+  view, areas: [], terms: [],
   locations: ["CA", "REMOTE"], cities: [], roleTypes: [...ROLE_TYPES], levels: ["new-grad", "early-career"], gradYears: [],
   tiers: [1, 2, 3], sources: [], postedWithinDays: null, hideRestricted: true, includeClosed: false, hideApplied: false, sort: "posted", q: "",
 });
@@ -51,6 +78,11 @@ export function applyFilters(jobs: Job[], f: Filters, now: Date, applied: Record
   const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
   const cutoff = f.postedWithinDays === null ? null : now.getTime() - f.postedWithinDays * DAY_MS;
   const out = jobs.filter((job) => {
+    if ((job.track ?? "swe") !== f.view) return false;
+    if (f.view === "fin") {
+      if (f.areas.length > 0 && !f.areas.includes(job.area ?? "")) return false;
+      if (f.terms.length > 0 && !f.terms.includes(termKey(job, now))) return false;
+    }
     if (!f.includeClosed && (job.closedAt !== null || job.linkStatus === "dead")) return false;
     if (f.hideApplied && job.id in applied) return false;
     if (f.hideRestricted && job.workAuth === "restricted") return false;
@@ -88,8 +120,8 @@ export const isNewSince = (job: Job, lastVisit: string | null): boolean => lastV
 
 /** How many filter groups differ from the defaults (shown on the Filters button). */
 export function activeFilterCount(f: Filters): number {
-  const d = defaultFilters();
-  const keys = ["locations", "cities", "roleTypes", "levels", "gradYears", "tiers", "sources", "postedWithinDays", "hideRestricted", "includeClosed", "hideApplied", "sort", "q"] as const;
+  const d = defaultFilters(f.view);
+  const keys = ["areas", "terms", "locations", "cities", "roleTypes", "levels", "gradYears", "tiers", "sources", "postedWithinDays", "hideRestricted", "includeClosed", "hideApplied", "sort", "q"] as const;
   return keys.filter((k) => JSON.stringify(f[k]) !== JSON.stringify(d[k])).length;
 }
 
@@ -97,8 +129,11 @@ export function activeFilterCount(f: Filters): number {
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export function filtersToSearch(f: Filters): string {
-  const d = defaultFilters();
+  const d = defaultFilters(f.view);
   const p = new URLSearchParams();
+  if (f.view === "fin") p.set("view", "fin");
+  for (const a of f.areas) p.append("area", a);
+  for (const t of f.terms) p.append("term", t);
   const list = (key: string, value: unknown[], def: unknown[]) => { if (!same(value, def)) p.set(key, value.join(",")); };
   list("loc", f.locations, d.locations);
   list("role", f.roleTypes, d.roleTypes);
@@ -108,7 +143,7 @@ export function filtersToSearch(f: Filters): string {
   list("src", f.sources, d.sources);
   for (const c of f.cities) p.append("city", c);
   if (f.postedWithinDays !== null) p.set("days", String(f.postedWithinDays));
-  if (!f.hideRestricted) p.set("restricted", "0");
+  if (f.hideRestricted !== d.hideRestricted) p.set("restricted", f.hideRestricted ? "1" : "0");
   if (f.includeClosed) p.set("closed", "1");
   if (f.hideApplied) p.set("applied", "hide");
   if (f.sort !== "posted") p.set("sort", f.sort);
@@ -119,7 +154,9 @@ export function filtersToSearch(f: Filters): string {
 
 export function searchToFilters(search: string): Filters {
   const p = new URLSearchParams(search);
-  const f = defaultFilters();
+  const f = defaultFilters(p.get("view") === "fin" ? "fin" : "swe");
+  f.areas = p.getAll("area").filter(Boolean);
+  f.terms = p.getAll("term").filter(Boolean);
   /** Present + empty -> []; present with only invalid values -> default; otherwise the valid values. */
   const pick = <T>(key: string, parse: (raw: string) => T | undefined, def: T[]): T[] => {
     const raw = p.get(key);
@@ -137,7 +174,8 @@ export function searchToFilters(search: string): Filters {
   f.cities = p.getAll("city").filter(Boolean);
   const days = Number(p.get("days"));
   f.postedWithinDays = (DAYS as readonly number[]).includes(days) ? (days as Filters["postedWithinDays"]) : null;
-  f.hideRestricted = p.get("restricted") !== "0";
+  const restricted = p.get("restricted");
+  if (restricted !== null) f.hideRestricted = restricted !== "0";
   f.includeClosed = p.get("closed") === "1";
   f.hideApplied = p.get("applied") === "hide";
   const sort = p.get("sort");

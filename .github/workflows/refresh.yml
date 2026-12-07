@@ -48,6 +48,7 @@ jobs:
           DATA_DIR: data
           SITE_URL: ${{ vars.SITE_URL }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_TOPIC_FIN: ${{ secrets.NTFY_TOPIC_FIN }}
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
           JOOBLE_KEY: ${{ secrets.JOOBLE_KEY }}

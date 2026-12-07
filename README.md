@@ -16,6 +16,7 @@ GitHub Actions (every 30 min)           Vercel (static site in web/)
 - `pipeline/` fetches, classifies, de-duplicates, diffs and alerts. `config/companies.yml` lists ~510 employers (verified boards plus tier-only names, including a hand-picked list of large employers: Fortune 500, Global 500 and big Canadian corporations), `config/alerts.yml` holds the alert rule, `config/sources.yml` switches sources on and off.
 - Dates carry a precision (`exact`, `day`, `approx`, `none`); the site shows it next to every date and never invents one. "Found by this feed" is always exact.
 - Links are absolute https URLs with tracking removed. Links from lists and aggregators are opened and checked (404/410 or a redirect to a generic page hides the job).
+- The finance and accounting internships view (`?view=fin`) also reads the list at [coawp.com](https://coawp.com) ([Canadian-Finance-Internships-2027](https://github.com/coawp-com/Canadian-Finance-Internships-2027)), which is free to use with a link back to coawp.com; the site credits it on that view.
 - Boards that forbid automated reading (LinkedIn, Indeed, Glassdoor, Wellfound, Job Bank) are not fetched; the site links to their searches. Pages that only serve real browsers (Tesla) are not supported, and the pipeline always identifies itself honestly.
 
 ## Fit ratings (optional)
@@ -54,3 +55,4 @@ npm --prefix web run dev    # local site (put a jobs.json in web/public and set 
 - Uber and Tesla refuse automated readers (Uber answers 406 and its robots.txt disallows its API; Tesla answers 403), so they only appear through the community lists (their dates and links are less reliable). Apple is read directly from its search page; only the newest pages of its United States listings are read each run.
 - Microsoft's search returns only the newest page per query (page 2 is blocked for scripts).
 - Workday boards expose only relative dates ("Posted 7 Days Ago"); those dates are shown as day precision or estimated.
+- Since mid-November 2026, Workday's hosts (`*.wd1/wd3/wd5.myworkdayjobs.com`) answer a share of scripted requests with a Cloudflare bot check (HTTP 429, `cf-mitigated: challenge`), and the share grows with request volume from one address. The reader asks for little (newest page, then Canada only, 2-4 requests per board), waits and retries a 429, and keeps whatever boards answered. It does not imitate a browser. Banks that also run a Phenom career site (BMO, RBC, Manulife) are read there as well, where no bot check applies; TD, CIBC and Sun Life are Workday-only.

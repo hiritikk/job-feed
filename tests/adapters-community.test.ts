@@ -1,7 +1,7 @@
 import { describe, test, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fetchSimplify, fetchVanshb03 } from "../pipeline/adapters/simplify.js";
-import { communityAdapters, parseAmbicuity, parseApplyGuy, parseHanzili, parseJobright, parseSpeedyApply } from "../pipeline/adapters/communityLists.js";
+import { communityAdapters, parseAmbicuity, parseApplyGuy, parseCoawp, parseHanzili, parseJobright, parseSpeedyApply } from "../pipeline/adapters/communityLists.js";
 import type { Http } from "../pipeline/types.js";
 
 const json = (name: string) => JSON.parse(readFileSync(`tests/fixtures/${name}.json`, "utf8"));
@@ -151,7 +151,7 @@ describe("communityAdapters", () => {
     const urls: string[] = [];
     const http: Http = { json: async (u: string) => (urls.push(u), { jobs: [] } as never), text: async (u: string) => (urls.push(u), "") };
     const adapters = communityAdapters(http, now);
-    expect(Object.keys(adapters).sort()).toEqual(["ambicuity", "applyguy", "hanzili", "jobright", "simplify", "speedyapply", "speedyapply_ai", "vanshb03"]);
+    expect(Object.keys(adapters).sort()).toEqual(["ambicuity", "applyguy", "coawp", "hanzili", "jobright", "simplify", "speedyapply", "speedyapply_ai", "vanshb03"]);
     await Promise.all(["speedyapply", "speedyapply_ai", "ambicuity", "applyguy"].map((k) => adapters[k]()));
     expect(urls).toEqual(expect.arrayContaining([
       "https://raw.githubusercontent.com/speedyapply/2027-SWE-College-Jobs/main/NEW_GRAD_USA.md",
@@ -159,5 +159,21 @@ describe("communityAdapters", () => {
       "https://jobs.riteshrana.engineer/jobs.json",
       "https://raw.githubusercontent.com/ApplyGuy/2027-New-Grad-Jobs/main/data/new-grad-jobs.json",
     ]));
+  });
+});
+
+describe("parseCoawp", () => {
+  test("maps rows, marks them as student roles with their category, and skips rows without a link", () => {
+    const rows = parseCoawp([
+      { id: "a1", company: "Moment Energy", title: "Accounting, Co-op", type: "co_op", category: "accounting", terms: ["Winter 2027"], locations: ["Surrey, BC"], work_mode: "unknown", posted: "2026-12-03", apply_url: "https://job-boards.greenhouse.io/momentenergy/jobs/4533557009" },
+      { id: "a2", company: "Remote Co", title: "Analyst, Intern", type: "internship", category: "corporate_finance", terms: [], locations: [], work_mode: "remote", posted: "", apply_url: "https://example.com/j/2" },
+      { id: "a3", company: "No Link", title: "Tax, Intern", apply_url: "" },
+    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ source: "coawp", sourceId: "a1", company: "Moment Energy", url: "https://job-boards.greenhouse.io/momentenergy/jobs/4533557009", locations: ["Surrey, BC"], postedAt: "2026-12-03T00:00:00.000Z", postedPrecision: "day" });
+    expect(rows[0].descriptionHtml).toBe("Employment type: Co-op. Category: accounting. Terms: Winter 2027.");
+    expect(rows[1]).toMatchObject({ locations: ["Remote"], postedAt: null, postedPrecision: "none" });
+    expect(rows[1].descriptionHtml).toContain("Category: corporate finance.");
+    expect(() => parseCoawp({})).toThrow(/not an array/);
   });
 });

@@ -34,6 +34,9 @@ export type RunOptions = {
   profile?: Profile | null;
   /** Minor (tier 3) boards are split into this many groups and one group is refreshed per run; default scales with their number. */
   shards?: number;
+  /** Tests: the wall clock used for per-family time budgets (defaults to Date.now), and the budgets themselves. */
+  clock?: () => number;
+  familyBudgetMs?: Partial<Record<string, number>>;
   /** Tests: replaces every built-in adapter. */
   adapterOverrides?: Record<string, () => Promise<RawJob[]>>;
 };
@@ -43,12 +46,18 @@ const DAY = 24 * HOUR;
 const ALERT_WINDOW_HOURS = 24; // a missed alert is retried for this long
 const ALERT_MAX_POSTING_AGE_DAYS = 7; // older postings that merely appeared in our data are not "new" jobs
 const FAMILY_FAILURE_LIMIT = 0.5;
+// Workday challenges a share of scripted requests (HTTP 429 from its Cloudflare bot check); fewer at once keeps that share low.
+const FAMILY_CONCURRENCY: Partial<Record<string, number>> = { workday: 3 };
+// A family that keeps hitting the bot check must not push the run past the workflow's 30-minute limit (that would publish
+// and alert nothing from any source): after its budget, boards not yet started keep their previous jobs until next run.
+const FAMILY_BUDGET_MS: Partial<Record<string, number>> = { workday: 12 * 60_000 };
+const CARRY_MAX_DAYS = 14; // a board that keeps failing stops vouching for its old jobs after this long
 const MINOR_BOARDS_PER_RUN = 600;
 const RUN_SLOT_MS = 30 * 60_000;
 
 const shardOf = (slug: string, shards: number): number => [...slug].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % shards;
 // Full listings: a job missing from one of these is really gone. Everything else returns only the newest N postings.
-const COMPLETE_SOURCES = new Set(["greenhouse", "lever", "ashby", "workable", "bamboohr", "recruitee", "rippling", "simplify", "vanshb03", "speedyapply", "speedyapply_ai", "hanzili", "jobright", "ambicuity", "applyguy"]);
+const COMPLETE_SOURCES = new Set(["greenhouse", "lever", "ashby", "workable", "bamboohr", "recruitee", "rippling", "atlassian", "simplify", "vanshb03", "speedyapply", "speedyapply_ai", "hanzili", "jobright", "ambicuity", "applyguy", "coawp"]);
 
 type Task = { source: string; run: () => Promise<{ raw: RawJob[]; carried?: Job[]; ok?: boolean; error?: string }> };
 
@@ -87,11 +96,20 @@ function buildTasks(opts: RunOptions, prev: State, firstRun: boolean): Task[] {
         const raw: RawJob[] = [];
         const carried: Job[] = [];
         const failed: string[] = [];
-        const keep = (entry: CompanyEntry) => prev.jobs.filter((j) => !j.closedAt && j.source === family && norm(j.company) === norm(entry.name));
+        const keep = (entry: CompanyEntry) => prev.jobs.filter((j) => !j.closedAt && j.source === family && norm(j.company) === norm(entry.name)
+          && opts.now.getTime() - new Date(j.lastSeenAt).getTime() <= CARRY_MAX_DAYS * DAY);
+        const budget = (opts.familyBudgetMs ?? FAMILY_BUDGET_MS)[family];
+        const deadline = budget === undefined ? Infinity : (opts.clock ?? Date.now)() + budget;
+        const skipped: string[] = [];
         const slot = Math.floor(opts.now.getTime() / RUN_SLOT_MS);
-        const due = entries.filter((e) => firstRun || e.tier <= 2 || shardOf(e.slug, shards) === slot % shards);
+        const due = entries.filter((e) => firstRun || e.tier <= 2 || shardOf(e.slug, shards) === slot % shards).sort((a, b) => a.tier - b.tier);
         for (const entry of entries) if (!due.includes(entry)) carried.push(...keep(entry)); // not this run's turn: keep what we know
-        await pool(due, 8, async (entry) => {
+        await pool(due, FAMILY_CONCURRENCY[family] ?? 8, async (entry) => {
+          if ((opts.clock ?? Date.now)() > deadline) {
+            skipped.push(entry.name);
+            carried.push(...keep(entry));
+            return;
+          }
           try {
             raw.push(...(await ATS_FETCHERS[family](entry, http)));
           } catch (err) {
@@ -101,8 +119,12 @@ function buildTasks(opts: RunOptions, prev: State, firstRun: boolean): Task[] {
           }
         });
         if (failed.length > 0) console.warn(`${family}: ${failed.length}/${due.length} companies failed: ${failed.slice(0, 5).join("; ")}`);
+        if (skipped.length > 0) console.warn(`${family}: out of time, ${skipped.length} companies left for the next run`);
+        // Companies that answered are used even when many others failed (the failed ones keep their previous jobs through
+        // `carried`); only a run where nothing answered is treated as a failed source.
         const tooMany = failed.length > due.length * FAMILY_FAILURE_LIMIT;
-        return { raw, carried, ok: !tooMany, error: tooMany ? `${failed.length}/${due.length} companies failed` : undefined };
+        const ok = due.length === 0 || failed.length < due.length;
+        return { raw, carried, ok, error: failed.length > 0 && (tooMany || !ok) ? `${failed.length}/${due.length} companies failed` : undefined };
       },
     });
   }
@@ -133,7 +155,14 @@ export async function runPipeline(opts: RunOptions): Promise<{ jobCount: number;
   const { now } = opts;
   mkdirSync(opts.dataDir, { recursive: true });
   const { state: prev, firstRun } = loadPrev(opts.dataDir);
-  const tiers = new Map<string, Tier>(opts.companies.map((c) => [norm(c.name), c.tier]));
+  // A name listed more than once (curated, auto-discovered, campus site) takes its best tier: the auto-discovered file
+  // loads last and lists most boards at tier 3, which used to overwrite curated tiers (Snowflake 1 -> 3).
+  const tiers = new Map<string, Tier>();
+  for (const c of opts.companies) {
+    const key = norm(c.name);
+    const had = tiers.get(key);
+    if (had === undefined || c.tier < had) tiers.set(key, c.tier);
+  }
   const tierOf = (company: string): Tier => tiers.get(norm(company)) ?? 3;
   const rating = opts.jev && opts.profile ? { jev: opts.jev, profile: opts.profile } : null;
   // Posting text by URL, kept only for postings that may still be rated this run (the feed stores a short snippet).
@@ -146,8 +175,9 @@ export async function runPipeline(opts: RunOptions): Promise<{ jobCount: number;
         const out = await task.run();
         const jobs = out.raw.flatMap((r) => {
           const job = classify(r, tierOf, now);
-          if (!job || job.roleType === "other" || isSenior(job.title)) return [];
-          if (rating && !settled.has(job.url)) texts.set(job.url, toSnippet(r.descriptionHtml ?? "", 6000));
+          if (!job) return [];
+          if (job.track !== "fin" && (job.roleType === "other" || isSenior(job.title))) return [];
+          if (rating && job.track !== "fin" && !settled.has(job.url)) texts.set(job.url, toSnippet(r.descriptionHtml ?? "", 6000));
           return [job];
         });
         const rejected = out.raw.length - jobs.length;
@@ -168,7 +198,7 @@ export async function runPipeline(opts: RunOptions): Promise<{ jobCount: number;
     if (rated + failed > 0) console.log(`fit: ${rated} rated, ${failed} failed, $${rating.jev.usage.costUsd.toFixed(4)} spent`);
   }
   // A posting still waiting for its rating may yet match a fit rule, so it is not final for alert purposes.
-  const awaitsRating = (j: Job): boolean => rating !== null && !j.fit && opts.rules.some((r) => r.min_fit !== undefined);
+  const awaitsRating = (j: Job): boolean => rating !== null && j.track !== "fin" && !j.fit && opts.rules.some((r) => r.min_fit !== undefined);
 
   const alerted = new Set(prev.alerted);
   let sentCount = 0;
@@ -177,11 +207,18 @@ export async function runPipeline(opts: RunOptions): Promise<{ jobCount: number;
       !j.closedAt && !alerted.has(j.id) && (firstRun || now.getTime() - new Date(j.firstSeenAt).getTime() <= ALERT_WINDOW_HOURS * HOUR));
     // A fresh posting gets its own alert; the first run's backlog and postings a source picked up late go into one catch-up digest.
     const isFresh = (j: Job): boolean => !firstRun && now.getTime() - new Date(j.postedAt).getTime() <= ALERT_MAX_POSTING_AGE_DAYS * DAY;
-    const plan = planNotifications(candidates.filter(isFresh), opts.rules, opts.siteUrl);
-    const catchUp = planCatchUp(candidates.filter((j) => !isFresh(j)), opts.rules, opts.siteUrl);
-    const { sentIds } = await sendNtfy(opts.http, opts.env.NTFY_TOPIC, catchUp ? [...plan.messages, catchUp] : plan.messages);
-    for (const id of sentIds) alerted.add(id);
-    sentCount = sentIds.length;
+    // Rules are grouped by the ntfy topic they send to (the software alerts and the internship alerts go to different
+    // phones); each group plans and sends on its own, with digests that open the matching view of the site.
+    const groups = new Map<string, AlertRule[]>();
+    for (const r of opts.rules) groups.set(r.topic_env ?? "NTFY_TOPIC", [...(groups.get(r.topic_env ?? "NTFY_TOPIC") ?? []), r]);
+    for (const [topicEnv, rules] of groups) {
+      const site = rules.every((r) => r.track === "fin") ? siteViewUrl(opts.siteUrl, "fin") : opts.siteUrl;
+      const plan = planNotifications(candidates.filter(isFresh), rules, site);
+      const catchUp = planCatchUp(candidates.filter((j) => !isFresh(j)), rules, site);
+      const { sentIds } = await sendNtfy(opts.http, opts.env[topicEnv], catchUp ? [...plan.messages, catchUp] : plan.messages, topicEnv);
+      for (const id of sentIds) alerted.add(id);
+      sentCount += sentIds.length;
+    }
     // jobs that match no rule are final for alert purposes; remember them so they are not re-evaluated every run
     const matching = new Set(candidates.filter((j) => opts.rules.some((r) => matchesRule(j, r))).map((j) => j.id));
     for (const j of candidates) if (!matching.has(j.id) && !awaitsRating(j)) alerted.add(j.id);
@@ -195,6 +232,17 @@ export async function runPipeline(opts: RunOptions): Promise<{ jobCount: number;
   writeAtomic(join(opts.dataDir, "state.json"), { alerted: [...alerted].filter((id) => liveIds.has(id)) });
 
   return { jobCount: jobs.length, newCount: merged.newJobs.length, alerted: sentCount, firstRun };
+}
+
+/** The site address with a view selected (?view=fin), for digests that should open the internship list. */
+export function siteViewUrl(siteUrl: string, view: string): string {
+  try {
+    const u = new URL(siteUrl);
+    u.searchParams.set("view", view);
+    return u.toString();
+  } catch {
+    return siteUrl;
+  }
 }
 
 const isMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;

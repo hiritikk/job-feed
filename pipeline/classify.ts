@@ -1,3 +1,4 @@
+import { classifyFinance } from "./finance.js";
 import { parseCities, parseLocations } from "./location.js";
 import { stableId, stripTracking, toSnippet } from "./normalize.js";
 import type { Job, Level, PostedPrecision, RawJob, RoleType, Tier, WorkAuth } from "./types.js";
@@ -116,10 +117,12 @@ export function cleanUrl(url: string): string | null {
 }
 
 export function classify(raw: RawJob, tierOf: (company: string) => Tier, now: Date): Job | null {
-  if (isInternship(raw.title)) return null;
   const url = cleanUrl(raw.url);
   if (!url) return null;
   const text = toSnippet(raw.descriptionHtml ?? "", 20000);
+  // Accounting and finance student roles form their own track; every other internship is dropped.
+  const fin = classifyFinance(raw.title, text);
+  if (!fin && isInternship(raw.title)) return null;
   const loc = parseLocations(raw.locations, raw.remoteHint);
   const parsed = raw.postedAt ? new Date(raw.postedAt) : null;
   const valid = parsed !== null && !Number.isNaN(parsed.getTime());
@@ -145,13 +148,15 @@ export function classify(raw: RawJob, tierOf: (company: string) => Tier, now: Da
     resolvedUrl: null,
     source: raw.source,
     sources: [raw.source],
-    roleType: classifyRoleType(raw.title),
-    level: classifyLevel(raw.title, text),
-    gradYear: classifyGradYear(raw.title, text),
+    roleType: fin ? "other" : classifyRoleType(raw.title),
+    level: fin ? "intern" : classifyLevel(raw.title, text),
+    gradYear: fin ? null : classifyGradYear(raw.title, text),
     yearsRequired: classifyYearsRequired(text),
     startBy: classifyStartBy(text),
     workAuth: classifyWorkAuth(`${raw.title} ${text}`, raw.sponsorshipHint),
     tier: tierOf(raw.company),
     snippet: toSnippet(raw.descriptionHtml ?? "", 400),
+    ...(raw.reqId ? { reqId: raw.reqId } : {}),
+    ...(fin ? { track: "fin" as const, area: fin.area, term: fin.term } : {}),
   };
 }
