@@ -1,5 +1,5 @@
 import { describe, test, expect } from "vitest";
-import { activeFilterCount, applyFilters, cityOptions, defaultFilters, filtersToSearch, isNewSince, searchToFilters, termOptions, type Filters } from "./filters";
+import { activeFilterCount, applyFilters, cityOptions, defaultFilters, filtersToSearch, groupByDay, isNewSince, searchToFilters, termOptions, type Filters } from "./filters";
 import type { Job } from "./types";
 import { NOW, hoursAgo, makeJob } from "./testJob";
 
@@ -209,5 +209,16 @@ describe("finance and accounting internships view", () => {
     expect(filtersToSearch(defaultFilters())).toBe("");
     expect(searchToFilters("?view=fin")).toEqual(defaultFilters("fin"));
     expect(activeFilterCount(defaultFilters("fin"))).toBe(0);
+  });
+});
+
+describe("groupByDay", () => {
+  const at = (id: string, postedAt: string, postedPrecision: Job["postedPrecision"] = "exact") => makeJob({ id, postedAt, postedPrecision, firstSeenAt: postedAt });
+  test("runs of the same day share one heading; a date-only posting keeps its UTC date", () => {
+    const now = new Date(2026, 11, 6, 15, 0); // local time
+    const today = new Date(2026, 11, 6, 9, 0).toISOString();
+    const yesterday = new Date(2026, 11, 5, 9, 0).toISOString();
+    const groups = groupByDay([at("a", today), at("b", today), at("c", yesterday), at("d", "2026-11-20T00:00:00.000Z", "day")], "posted", now);
+    expect(groups.map((g) => [g.label, g.jobs.map((j) => j.id).join("")])).toEqual([["Today", "ab"], ["Yesterday", "c"], [expect.stringMatching(/20/), "d"]]);
   });
 });

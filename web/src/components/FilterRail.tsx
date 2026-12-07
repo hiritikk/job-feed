@@ -50,9 +50,6 @@ export function FilterRail({ jobs, filters, setFilters, sources, open, onClose, 
         <button type="button" className="link" onClick={() => setFilters(defaultFilters(filters.view))}>
           Reset
         </button>
-        <button type="button" className="close-rail" onClick={onClose}>
-          Show {matchCount} jobs
-        </button>
       </div>
 
       <Group title="Where">
@@ -209,6 +206,11 @@ export function FilterRail({ jobs, filters, setFilters, sources, open, onClose, 
         ))}
       </details>
       </details>
+      <div className="rail-foot">
+        <button type="button" className="close-rail" onClick={onClose}>
+          Show {matchCount} jobs
+        </button>
+      </div>
     </aside>
   );
 }
