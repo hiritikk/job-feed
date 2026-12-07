@@ -187,7 +187,7 @@ export function searchToFilters(search: string): Filters {
 export type DayGroup = { key: string; label: string; jobs: Job[] };
 
 /**
- * Splits an already-sorted list into runs by calendar day ("Today", "Yesterday", "Wednesday", "Nov 28"), by the date the
+ * Splits an already-sorted list into one group per calendar day, newest day first ("Today", "Yesterday", "Wednesday", "Nov 28"), by the date the
  * list is sorted on. A date-only posting is a UTC date; anything else is read in the viewer's time zone.
  */
 export function groupByDay(jobs: Job[], sort: Filters["sort"], now: Date): DayGroup[] {
@@ -203,13 +203,15 @@ export function groupByDay(jobs: Job[], sort: Filters["sort"], now: Date): DayGr
     if (days < 7 && days > 0) return d.toLocaleDateString(undefined, { weekday: "long" });
     return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
   };
-  const groups: DayGroup[] = [];
+  // One group per day even when the sorted order interleaves days (a date-only posting is a UTC date, a timed one is
+  // local), so no day appears twice and each heading's key is unique.
+  const byDay = new Map<string, DayGroup>();
   for (const job of jobs) {
     const iso = sort === "found" ? job.firstSeenAt : effectiveDate(job);
     const key = ymd(new Date(iso), sort !== "found" && job.postedPrecision === "day");
-    const last = groups.at(-1);
-    if (last && last.key === key) last.jobs.push(job);
-    else groups.push({ key, label: label(key), jobs: [job] });
+    const group = byDay.get(key);
+    if (group) group.jobs.push(job);
+    else byDay.set(key, { key, label: label(key), jobs: [job] });
   }
-  return groups;
+  return [...byDay.values()].sort((a, b) => b.key.localeCompare(a.key));
 }
