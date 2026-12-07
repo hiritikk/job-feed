@@ -1,5 +1,6 @@
 import type { Http, RawJob } from "../../types.js";
 import { fetchMeta } from "./meta.js";
+import { fetchAtlassian } from "./atlassian.js";
 import { fetchAmazon } from "./amazon.js";
 import { fetchApple } from "./apple.js";
 import { fetchGoogle } from "./google.js";
@@ -12,6 +13,7 @@ import { fetchOracle } from "./oracle.js";
 export function bigTechAdapters(http: Http, knownMeta?: Map<string, RawJob>): Record<string, () => Promise<RawJob[]>> {
   return {
     amazon: () => fetchAmazon(http),
+    atlassian: () => fetchAtlassian(http),
     apple: () => fetchApple(http),
     google: () => fetchGoogle(http),
     meta: () => fetchMeta(http, { known: knownMeta }),

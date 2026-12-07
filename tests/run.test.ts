@@ -174,6 +174,43 @@ describe("runPipeline", () => {
     expect(file.sources.find((s) => s.source === "greenhouse")!.status).toBe("ok");
   });
 
+  test("a company listed twice keeps its best tier, whichever file lists it last", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "run-tier-"));
+    const listed: CompanyEntry[] = [{ name: "Snowflake", ats: "ashby", slug: "snowflake", tier: 1 }, { name: "snowflake", ats: "ashby", slug: "snowflake-auto", tier: 3 }];
+    const probe: Probe = async (url) => ({ status: 200, finalUrl: url });
+    await runPipeline({ dataDir, now: t0, http: { json: async () => ({}) as never, text: async () => "" }, probe, env: {}, companies: listed, rules, siteUrl: "https://s.app", sources: {},
+      adapterOverrides: { ashby: async () => [raw(1, { source: "ashby", company: "Snowflake" })] } });
+    const file = JSON.parse(readFileSync(join(dataDir, "jobs.json"), "utf8")) as JobsFile;
+    expect(file.jobs[0].tier).toBe(1);
+  });
+
+  test("when most boards of a family fail, new jobs from the boards that answered are still published (the Workday outage of 2026-11-15)", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "run-partial-"));
+    const job = (id: number, slug: string) => ({ id, title: "Software Engineer, New Grad", absolute_url: `https://boards.greenhouse.io/${slug}/jobs/${id}`, location: { name: "Toronto, ON" }, first_published: "2026-10-27T08:00:00Z", content: "" });
+    const answering = { jobs: [job(1, "ok")] };
+    const down = new Set(["a", "b", "c"]);
+    const http: Http = {
+      json: async (url: string) => {
+        const slug = /boards\/([^/]+)\/jobs/.exec(url)?.[1] ?? "";
+        if (down.has(slug)) throw new Error("HTTP 429");
+        return (slug === "ok" ? answering : { jobs: [job(10 + slug.charCodeAt(0), slug)] }) as never;
+      },
+      text: async () => "",
+    };
+    const entries: CompanyEntry[] = ["ok", "a", "b", "c"].map((slug) => ({ name: slug.toUpperCase(), ats: "greenhouse", slug, tier: 1 }));
+    const probe: Probe = async (url) => ({ status: 200, finalUrl: url });
+    const go = (now: Date) => runPipeline({ dataDir, now, http, probe, env: {}, companies: entries, rules, siteUrl: "https://s.app", sources: {} });
+    down.clear();
+    await go(t0);
+    ["a", "b", "c"].forEach((s) => down.add(s));
+    answering.jobs.push(job(2, "ok"));
+    await go(later(30));
+    const file = JSON.parse(readFileSync(join(dataDir, "jobs.json"), "utf8")) as JobsFile;
+    expect(file.jobs.map((j) => j.url)).toContain("https://boards.greenhouse.io/ok/jobs/2");
+    expect(file.jobs.filter((j) => j.closedAt === null)).toHaveLength(5); // the failed boards' jobs are kept open
+    expect(file.sources.find((s) => s.source === "greenhouse")).toMatchObject({ status: "ok", error: "3/4 companies failed" });
+  });
+
   test("minor boards are refreshed in rotating shards; skipped boards keep their jobs and stay open", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "run-shard-"));
     const fetched: string[] = [];

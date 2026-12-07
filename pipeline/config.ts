@@ -9,7 +9,7 @@ const tier = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 const companySchema = z
   .object({
     name: z.string().min(1),
-    ats: z.enum(["greenhouse", "lever", "ashby", "workday", "workable", "smartrecruiters", "bamboohr", "recruitee", "rippling", "custom"]),
+    ats: z.enum(["greenhouse", "lever", "ashby", "workday", "workable", "smartrecruiters", "bamboohr", "recruitee", "rippling", "phenom", "custom"]),
     slug: z.string().min(1),
     tier,
     site: z.string().optional(),

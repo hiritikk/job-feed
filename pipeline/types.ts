@@ -77,7 +77,7 @@ export type Http = {
 
 export type CompanyEntry = {
   name: string;
-  ats: "greenhouse" | "lever" | "ashby" | "workday" | "workable" | "smartrecruiters" | "bamboohr" | "recruitee" | "rippling" | "custom";
+  ats: "greenhouse" | "lever" | "ashby" | "workday" | "workable" | "smartrecruiters" | "bamboohr" | "recruitee" | "rippling" | "phenom" | "custom";
   slug: string;
   tier: Tier;
   site?: string;

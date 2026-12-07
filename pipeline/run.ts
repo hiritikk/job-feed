@@ -43,12 +43,14 @@ const DAY = 24 * HOUR;
 const ALERT_WINDOW_HOURS = 24; // a missed alert is retried for this long
 const ALERT_MAX_POSTING_AGE_DAYS = 7; // older postings that merely appeared in our data are not "new" jobs
 const FAMILY_FAILURE_LIMIT = 0.5;
+// Workday challenges a share of scripted requests (HTTP 429 from its Cloudflare bot check); fewer at once keeps that share low.
+const FAMILY_CONCURRENCY: Partial<Record<string, number>> = { workday: 3 };
 const MINOR_BOARDS_PER_RUN = 600;
 const RUN_SLOT_MS = 30 * 60_000;
 
 const shardOf = (slug: string, shards: number): number => [...slug].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % shards;
 // Full listings: a job missing from one of these is really gone. Everything else returns only the newest N postings.
-const COMPLETE_SOURCES = new Set(["greenhouse", "lever", "ashby", "workable", "bamboohr", "recruitee", "rippling", "simplify", "vanshb03", "speedyapply", "speedyapply_ai", "hanzili", "jobright", "ambicuity", "applyguy"]);
+const COMPLETE_SOURCES = new Set(["greenhouse", "lever", "ashby", "workable", "bamboohr", "recruitee", "rippling", "phenom", "atlassian", "simplify", "vanshb03", "speedyapply", "speedyapply_ai", "hanzili", "jobright", "ambicuity", "applyguy"]);
 
 type Task = { source: string; run: () => Promise<{ raw: RawJob[]; carried?: Job[]; ok?: boolean; error?: string }> };
 
@@ -91,7 +93,7 @@ function buildTasks(opts: RunOptions, prev: State, firstRun: boolean): Task[] {
         const slot = Math.floor(opts.now.getTime() / RUN_SLOT_MS);
         const due = entries.filter((e) => firstRun || e.tier <= 2 || shardOf(e.slug, shards) === slot % shards);
         for (const entry of entries) if (!due.includes(entry)) carried.push(...keep(entry)); // not this run's turn: keep what we know
-        await pool(due, 8, async (entry) => {
+        await pool(due, FAMILY_CONCURRENCY[family] ?? 8, async (entry) => {
           try {
             raw.push(...(await ATS_FETCHERS[family](entry, http)));
           } catch (err) {
@@ -101,8 +103,11 @@ function buildTasks(opts: RunOptions, prev: State, firstRun: boolean): Task[] {
           }
         });
         if (failed.length > 0) console.warn(`${family}: ${failed.length}/${due.length} companies failed: ${failed.slice(0, 5).join("; ")}`);
+        // Companies that answered are used even when many others failed (the failed ones keep their previous jobs through
+        // `carried`); only a run where nothing answered is treated as a failed source.
         const tooMany = failed.length > due.length * FAMILY_FAILURE_LIMIT;
-        return { raw, carried, ok: !tooMany, error: tooMany ? `${failed.length}/${due.length} companies failed` : undefined };
+        const ok = due.length === 0 || failed.length < due.length;
+        return { raw, carried, ok, error: failed.length > 0 && (tooMany || !ok) ? `${failed.length}/${due.length} companies failed` : undefined };
       },
     });
   }
@@ -133,7 +138,14 @@ export async function runPipeline(opts: RunOptions): Promise<{ jobCount: number;
   const { now } = opts;
   mkdirSync(opts.dataDir, { recursive: true });
   const { state: prev, firstRun } = loadPrev(opts.dataDir);
-  const tiers = new Map<string, Tier>(opts.companies.map((c) => [norm(c.name), c.tier]));
+  // A name listed more than once (curated, auto-discovered, campus site) takes its best tier: the auto-discovered file
+  // loads last and lists most boards at tier 3, which used to overwrite curated tiers (Snowflake 1 -> 3).
+  const tiers = new Map<string, Tier>();
+  for (const c of opts.companies) {
+    const key = norm(c.name);
+    const had = tiers.get(key);
+    if (had === undefined || c.tier < had) tiers.set(key, c.tier);
+  }
   const tierOf = (company: string): Tier => tiers.get(norm(company)) ?? 3;
   const rating = opts.jev && opts.profile ? { jev: opts.jev, profile: opts.profile } : null;
   // Posting text by URL, kept only for postings that may still be rated this run (the feed stores a short snippet).

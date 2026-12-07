@@ -33,7 +33,8 @@ export function mergeRun(prev: State, runs: SourceRun[], now: Date): { jobs: Job
       problem = `suspicious drop: ${prevCount} -> ${run.jobs.length} jobs`;
     }
     if (problem === null) {
-      health.push({ source: run.source, status: "ok", lastSuccessAt: nowIso, jobCount: run.jobs.length });
+      // An ok run can still report a problem (e.g. "40/93 companies failed"): keep it visible on the site.
+      health.push({ source: run.source, status: "ok", lastSuccessAt: nowIso, jobCount: run.jobs.length, ...(run.error ? { error: run.error } : {}) });
     } else {
       stale.add(run.source);
       const everSucceeded = before?.lastSuccessAt != null;
