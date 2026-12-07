@@ -158,8 +158,9 @@ export async function runPipeline(opts: RunOptions): Promise<{ jobCount: number;
         const out = await task.run();
         const jobs = out.raw.flatMap((r) => {
           const job = classify(r, tierOf, now);
-          if (!job || job.roleType === "other" || isSenior(job.title)) return [];
-          if (rating && !settled.has(job.url)) texts.set(job.url, toSnippet(r.descriptionHtml ?? "", 6000));
+          if (!job) return [];
+          if (job.track !== "fin" && (job.roleType === "other" || isSenior(job.title))) return [];
+          if (rating && job.track !== "fin" && !settled.has(job.url)) texts.set(job.url, toSnippet(r.descriptionHtml ?? "", 6000));
           return [job];
         });
         const rejected = out.raw.length - jobs.length;
@@ -180,7 +181,7 @@ export async function runPipeline(opts: RunOptions): Promise<{ jobCount: number;
     if (rated + failed > 0) console.log(`fit: ${rated} rated, ${failed} failed, $${rating.jev.usage.costUsd.toFixed(4)} spent`);
   }
   // A posting still waiting for its rating may yet match a fit rule, so it is not final for alert purposes.
-  const awaitsRating = (j: Job): boolean => rating !== null && !j.fit && opts.rules.some((r) => r.min_fit !== undefined);
+  const awaitsRating = (j: Job): boolean => rating !== null && j.track !== "fin" && !j.fit && opts.rules.some((r) => r.min_fit !== undefined);
 
   const alerted = new Set(prev.alerted);
   let sentCount = 0;
@@ -189,11 +190,18 @@ export async function runPipeline(opts: RunOptions): Promise<{ jobCount: number;
       !j.closedAt && !alerted.has(j.id) && (firstRun || now.getTime() - new Date(j.firstSeenAt).getTime() <= ALERT_WINDOW_HOURS * HOUR));
     // A fresh posting gets its own alert; the first run's backlog and postings a source picked up late go into one catch-up digest.
     const isFresh = (j: Job): boolean => !firstRun && now.getTime() - new Date(j.postedAt).getTime() <= ALERT_MAX_POSTING_AGE_DAYS * DAY;
-    const plan = planNotifications(candidates.filter(isFresh), opts.rules, opts.siteUrl);
-    const catchUp = planCatchUp(candidates.filter((j) => !isFresh(j)), opts.rules, opts.siteUrl);
-    const { sentIds } = await sendNtfy(opts.http, opts.env.NTFY_TOPIC, catchUp ? [...plan.messages, catchUp] : plan.messages);
-    for (const id of sentIds) alerted.add(id);
-    sentCount = sentIds.length;
+    // Rules are grouped by the ntfy topic they send to (the software alerts and the internship alerts go to different
+    // phones); each group plans and sends on its own, with digests that open the matching view of the site.
+    const groups = new Map<string, AlertRule[]>();
+    for (const r of opts.rules) groups.set(r.topic_env ?? "NTFY_TOPIC", [...(groups.get(r.topic_env ?? "NTFY_TOPIC") ?? []), r]);
+    for (const [topicEnv, rules] of groups) {
+      const site = rules.every((r) => r.track === "fin") ? siteViewUrl(opts.siteUrl, "fin") : opts.siteUrl;
+      const plan = planNotifications(candidates.filter(isFresh), rules, site);
+      const catchUp = planCatchUp(candidates.filter((j) => !isFresh(j)), rules, site);
+      const { sentIds } = await sendNtfy(opts.http, opts.env[topicEnv], catchUp ? [...plan.messages, catchUp] : plan.messages, topicEnv);
+      for (const id of sentIds) alerted.add(id);
+      sentCount += sentIds.length;
+    }
     // jobs that match no rule are final for alert purposes; remember them so they are not re-evaluated every run
     const matching = new Set(candidates.filter((j) => opts.rules.some((r) => matchesRule(j, r))).map((j) => j.id));
     for (const j of candidates) if (!matching.has(j.id) && !awaitsRating(j)) alerted.add(j.id);
@@ -207,6 +215,17 @@ export async function runPipeline(opts: RunOptions): Promise<{ jobCount: number;
   writeAtomic(join(opts.dataDir, "state.json"), { alerted: [...alerted].filter((id) => liveIds.has(id)) });
 
   return { jobCount: jobs.length, newCount: merged.newJobs.length, alerted: sentCount, firstRun };
+}
+
+/** The site address with a view selected (?view=fin), for digests that should open the internship list. */
+export function siteViewUrl(siteUrl: string, view: string): string {
+  try {
+    const u = new URL(siteUrl);
+    u.searchParams.set("view", view);
+    return u.toString();
+  } catch {
+    return siteUrl;
+  }
 }
 
 const isMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;

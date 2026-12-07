@@ -174,6 +174,29 @@ describe("runPipeline", () => {
     expect(file.sources.find((s) => s.source === "greenhouse")!.status).toBe("ok");
   });
 
+  test("a finance internship alerts the internship topic only, and a software job alerts the software topic only", async () => {
+    const env = { NTFY_TOPIC: "swe-topic", NTFY_TOPIC_FIN: "fin-topic" };
+    await ctx.run(t0, { greenhouse: async () => [raw(1)] }, env); ctx.ntfy.length = 0; // first run: backlog digest
+    await ctx.run(later(30), { greenhouse: async () => [raw(1), raw(2), raw(3, { title: "Audit Intern - Summer 2027", locations: ["Edmonton, AB"] })] }, env);
+    expect(ctx.ntfy.map((m) => [m.topic, m.title])).toEqual([
+      ["swe-topic", "Acme: Software Engineer, New Grad 2"],
+      ["fin-topic", "Acme: Audit Intern - Summer 2027"],
+    ]);
+    expect(ctx.ntfy[1].message).toBe("Edmonton, AB · audit · Summer 2027");
+    const fin = ctx.read().jobs.find((j) => j.title.startsWith("Audit"))!;
+    expect(fin).toMatchObject({ track: "fin", area: "audit", term: "Summer 2027" });
+    expect(fin.fit).toBeUndefined();
+  });
+
+  test("without an internship topic, internship matches wait (and are retried) while software alerts still go out", async () => {
+    await ctx.run(t0, { greenhouse: async () => [raw(1)] }); ctx.ntfy.length = 0;
+    const jobs = [raw(1), raw(2), raw(3, { title: "Tax Co-op Student", locations: ["Calgary, AB"] })];
+    await ctx.run(later(30), { greenhouse: async () => jobs });
+    expect(ctx.ntfy.map((m) => m.topic)).toEqual(["t"]);
+    await ctx.run(later(60), { greenhouse: async () => jobs }, { NTFY_TOPIC: "t", NTFY_TOPIC_FIN: "f" });
+    expect(ctx.ntfy.map((m) => [m.topic, m.title])).toEqual([["t", "Acme: Software Engineer, New Grad 2"], ["f", "Acme: Tax Co-op Student"]]);
+  });
+
   test("a company listed twice keeps its best tier, whichever file lists it last", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "run-tier-"));
     const listed: CompanyEntry[] = [{ name: "Snowflake", ats: "ashby", slug: "snowflake", tier: 1 }, { name: "snowflake", ats: "ashby", slug: "snowflake-auto", tier: 3 }];

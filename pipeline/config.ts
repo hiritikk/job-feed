@@ -24,7 +24,7 @@ const alertRuleSchema = z.object({
   name: z.string(),
   countries: z.array(z.enum(["CA", "US", "GB", "EU", "OTHER"])),
   remote_ok: z.boolean(),
-  levels: z.array(z.enum(["new-grad", "early-career", "other"])),
+  levels: z.array(z.enum(["new-grad", "early-career", "intern", "other"])),
   grad_years: z.array(z.number().int().nullable()),
   role_types: z.array(z.enum(["sde", "ml-ai", "backend", "fullstack", "infra", "data", "other"])),
   tiers: z.array(tier),
@@ -33,6 +33,9 @@ const alertRuleSchema = z.object({
   min_fit: z.number().min(0).max(1).optional(),
   available_from: z.string().regex(/^\d{4}-\d{2}$/, "use YYYY-MM").optional(),
   exclude_mid_level: z.boolean().optional(),
+  track: z.enum(["swe", "fin"]).optional(),
+  topic_env: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional(),
+  min_term_year: z.number().int().optional(),
   priority: z.record(z.string(), z.enum(["high", "default", "low"])),
 });
 
@@ -53,6 +56,12 @@ export type AlertRule = {
   exclude_mid_level?: boolean;
   /** When set, only postings JEV has read as new-grad level, not ruled out, and rated at or above this score match. Unrated postings never do. */
   min_fit?: number;
+  /** Which track the rule is for (default swe); a rule never matches postings of the other track. */
+  track?: "swe" | "fin";
+  /** Environment variable holding the ntfy topic this rule's alerts go to (default NTFY_TOPIC). */
+  topic_env?: string;
+  /** When set, a posting whose stated work term is in an earlier year does not match (no stated term still matches). */
+  min_term_year?: number;
   priority: Record<string, "high" | "default" | "low">;
 };
 

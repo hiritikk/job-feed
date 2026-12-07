@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { cityOptions, defaultFilters, type Filters, type LocationKey } from "../lib/filters";
+import { cityOptions, defaultFilters, FIN_AREAS, termOptions, type Filters, type LocationKey } from "../lib/filters";
 import type { Job, Level, RoleType, Tier } from "../lib/types";
 import { linkOuts, MORE_BOARDS } from "../lib/linkouts";
 
@@ -39,12 +39,14 @@ export function FilterRail({ jobs, filters, setFilters, sources, open, onClose, 
   const cities = useMemo(() => cityOptions(jobs, filters.locations), [jobs, filters.locations]);
   const shown = allCities ? cities.slice(0, 80) : cities.slice(0, 6);
   const selectedHidden = filters.cities.filter((c) => !shown.some((s) => s.city === c));
+  const fin = filters.view === "fin";
+  const terms = useMemo(() => termOptions(new Date()), []);
 
   return (
     <aside className={open ? "rail open" : "rail"} aria-label="Filters">
       <div className="rail-head">
         <h2>Filters</h2>
-        <button type="button" className="link" onClick={() => setFilters(defaultFilters())}>
+        <button type="button" className="link" onClick={() => setFilters(defaultFilters(filters.view))}>
           Reset
         </button>
         <button type="button" className="close-rail" onClick={onClose}>
@@ -74,6 +76,26 @@ export function FilterRail({ jobs, filters, setFilters, sources, open, onClose, 
         )}
       </Group>
 
+      {fin && (
+        <>
+          <Group title="Term" hint="The work term the posting names. Many postings name none.">
+            {terms.map(([key, label]) => (
+              <Chip key={key} on={filters.terms.includes(key)} onClick={() => set({ terms: toggle(filters.terms, key) })}>
+                {label}
+              </Chip>
+            ))}
+          </Group>
+          <Group title="Area">
+            {FIN_AREAS.map(([key, label]) => (
+              <Chip key={key} on={filters.areas.includes(key)} onClick={() => set({ areas: toggle(filters.areas, key) })}>
+                {label}
+              </Chip>
+            ))}
+          </Group>
+        </>
+      )}
+
+      {!fin && (
       <Group title="Level">
         {LEVELS.map(([key, label]) => (
           <Chip key={key} on={filters.levels.includes(key)} onClick={() => set({ levels: toggle(filters.levels, key) })}>
@@ -81,6 +103,8 @@ export function FilterRail({ jobs, filters, setFilters, sources, open, onClose, 
           </Chip>
         ))}
       </Group>
+
+      )}
 
       <Group title="Posted within">
         {DAYS.map(([days, label]) => (
@@ -92,6 +116,8 @@ export function FilterRail({ jobs, filters, setFilters, sources, open, onClose, 
 
       <details className="more-filters">
         <summary>More filters</summary>
+      {!fin && (
+      <>
       <Group title="Class of">
         {([2026, 2027, 2028, "none"] as const).map((y) => (
           <Chip key={y} on={filters.gradYears.includes(y)} onClick={() => set({ gradYears: toggle(filters.gradYears, y) })}>
@@ -121,13 +147,17 @@ export function FilterRail({ jobs, filters, setFilters, sources, open, onClose, 
         <Chip on={filters.sort === "found"} onClick={() => set({ sort: "found" })}>When we found it</Chip>
         <Chip on={filters.sort === "fit"} onClick={() => set({ sort: "fit" })}>Best fit</Chip>
       </Group>
+      </>
+      )}
 
       <fieldset className="group">
         <legend>Show</legend>
-        <label className="check">
-          <input type="checkbox" checked={filters.hideRestricted} onChange={(e) => set({ hideRestricted: e.target.checked })} />
-          Hide postings that limit work authorization
-        </label>
+        {!fin && (
+          <label className="check">
+            <input type="checkbox" checked={filters.hideRestricted} onChange={(e) => set({ hideRestricted: e.target.checked })} />
+            Hide postings that limit work authorization
+          </label>
+        )}
         <label className="check">
           <input type="checkbox" checked={filters.includeClosed} onChange={(e) => set({ includeClosed: e.target.checked })} />
           Include closed and broken links
@@ -153,7 +183,7 @@ export function FilterRail({ jobs, filters, setFilters, sources, open, onClose, 
         <h3>Boards we can't read</h3>
         <p className="hint">These sites forbid automated reading. Each link opens their newest postings for your search.</p>
         <div className="chips">
-          {linkOuts(filters.q).map((l) => (
+          {linkOuts(filters.q, fin ? "accounting intern" : undefined).map((l) => (
             <a key={l.name} className="chip" href={l.url} target="_blank" rel="noopener noreferrer">
               {l.name}
             </a>

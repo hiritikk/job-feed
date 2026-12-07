@@ -58,6 +58,11 @@ a { color: var(--accent); }
 .top { display: grid; grid-template-columns: 1fr minmax(14rem, 24rem) auto; gap: 0.75rem 1rem; align-items: center; padding: 1.5rem 0 1.25rem; }
 .top h1 { margin: 0; font-size: clamp(1.5rem, 2.6vw, 1.9rem); line-height: 1.15; font-weight: 700; font-variation-settings: "wdth" 90; }
 .top p { margin: 0.2rem 0 0; color: var(--ink-soft); }
+/* Which list: software new grad or finance and accounting internships */
+.views { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 0.5rem; background: var(--chip); border: 1px solid var(--line); border-radius: 999px; }
+.view { padding: 0.2rem 0.7rem; border: 0; border-radius: 999px; background: transparent; color: var(--ink-soft); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.view:hover { color: var(--ink); }
+.view.on { background: var(--surface); color: var(--ink); font-weight: 650; box-shadow: 0 1px 2px rgb(15 27 39 / 0.12); }
 .top p strong { color: var(--ink); font-weight: 650; }
 .new-count { margin-left: 0.75rem; padding: 0.05rem 0.5rem; border-radius: 4px; background: var(--new); color: #2a1d00; font-size: 0.9rem; font-weight: 650; }
 .search input { width: 100%; padding: 0.65rem 0.85rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }

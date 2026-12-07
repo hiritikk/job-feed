@@ -59,8 +59,14 @@ export function JobDrawer({ job, now, applied, onClose, onToggleApplied }: { job
           <dd>{job.locations.length ? job.locations.join("; ") : "Not stated"}</dd>
           <dt>Role</dt>
           <dd>
-            {job.roleType}, {job.level}
-            {job.gradYear ? `, class of ${job.gradYear}` : ""}, tier {job.tier}
+            {job.track === "fin" ? (
+              <>Internship, {job.area}{job.term ? `, ${job.term}` : ", term not stated"}</>
+            ) : (
+              <>
+                {job.roleType}, {job.level}
+                {job.gradYear ? `, class of ${job.gradYear}` : ""}, tier {job.tier}
+              </>
+            )}
           </dd>
           {job.fit && (
             <>
