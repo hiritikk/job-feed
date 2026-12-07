@@ -19,6 +19,11 @@ describe("classifyFinance", () => {
     ["Relationship Manager Intern", "banking", null],
     ["Tax Co-op / Articling Student", "tax", null],
     ["Accounting Coordinator, Intern", "accounting", null],
+    ["Corporate Reporting, Co-op", "accounting", null],
+    ["Controlling, Intern", "accounting", null],
+    ["Investor Relations, Intern", "investments", null],
+    ["Internal Audit Analytics Intern", "audit", null],
+    ["Commercial Banking Rotational Internship (Office of Chief Data & Analytics), Summer 2027", "banking", "Summer 2027"],
     ["Investment Banking Analyst – Energy & Infrastructure, Intern", "banking", null],
     ["Tax Co-op Student, Winter 2027", "tax", "Winter 2027"],
     ["Stagiaire en audit – Été 2027", "audit", "Summer 2027"],
@@ -41,11 +46,15 @@ describe("classifyFinance", () => {
     "Accounts Receivable Specialist (Maternity Leave, until Summer 2027)", "Staff Accountant - January 2027 start", "Tax Manager - Fall 2027 recruitment",
     "Payroll Administrator - Temporary until Spring 2027", "Accountant, Student Financial Services", "Insurance Advisor - Student Market",
     "Business Development Representative - Winter 2027", "Cybersecurity Analyst Co-op - Risk", "Audit Talent Community - Students",
+    "Business Intelligence Analyst Co-op", "Consulting & Analytics Summer Intern", "Technology Consulting Intern - Entry-Level",
+    "Digital Asset Management (DAM) Operations Intern, 2027 Summer U.S.", "Digital Business & GenAI Intern, Bancassurance",
+    "Commercial Business Development, Data Intern (Spring Co-Op/Summer)", "Tobacco Test Shopper, Student", "Programs, Intern",
   ])("not a finance student role: %s", (title) => expect(classifyFinance(title)).toBeNull());
 
-  test("the category in the text names the area when the title does not (coawp, Phenom)", () => {
-    expect(classifyFinance("Analyst, Co-op", "Employment type: Co-op. Category: corporate finance. Terms: Winter 2027.")).toEqual({ area: "finance", term: "Winter 2027" });
-    expect(classifyFinance("Analyst", "Category: corporate finance.")).toBeNull(); // not a student role
+  test("a list's own category does not make a role finance; the title must name the area", () => {
+    expect(classifyFinance("Natural Gas, Co-op", "Employment type: Co-op. Category: corporate finance. Terms: Winter 2027.")).toBeNull();
+    expect(classifyFinance("Health, Safety and Environment (HSE), Co-op", "Employment type: Co-op. Category: risk.")).toBeNull();
+    expect(classifyFinance("Receivables Management, Intern", "Employment type: Intern. Category: accounting.")).toEqual({ area: "accounting", term: null });
   });
 
   test("an employment type of Intern in the text counts (Phenom sites)", () => {

@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach } from "vitest";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runPipeline } from "../pipeline/run.js";
@@ -186,6 +186,15 @@ describe("runPipeline", () => {
     const fin = ctx.read().jobs.find((j) => j.title.startsWith("Audit"))!;
     expect(fin).toMatchObject({ track: "fin", area: "audit", term: "Summer 2027" });
     expect(fin.fit).toBeUndefined();
+  });
+
+  test("a finance posting that older rules let in leaves the list on the next run", async () => {
+    await ctx.run(t0, { greenhouse: async () => [raw(1), raw(2, { title: "Audit Intern - Summer 2027" }), raw(3, { title: "Tax Co-op Student" })] });
+    const file = ctx.read();
+    file.jobs.find((j) => j.title.startsWith("Audit"))!.title = "Natural Gas, Co-op"; // as an older rule filed it
+    writeFileSync(join(ctx.dataDir, "jobs.json"), JSON.stringify(file));
+    await ctx.run(later(30), { greenhouse: async () => [raw(1), raw(3, { title: "Tax Co-op Student" })] });
+    expect(ctx.read().jobs.map((j) => j.title).sort()).toEqual(["Software Engineer, New Grad 1", "Tax Co-op Student"]);
   });
 
   test("without an internship topic, internship matches wait (and are retried) while software alerts still go out", async () => {
