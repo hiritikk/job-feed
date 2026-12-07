@@ -8,7 +8,16 @@ import type { RawJob } from "../pipeline/types.js";
 describe("classifyFinance", () => {
   test.each([
     ["Audit Intern - Summer 2027", "audit", "Summer 2027"],
-    ["Assurance Associate – Summer 2027 (Edmonton)", "audit", "Summer 2027"],
+    ["Stagiaire en fiscalité – Hiver 2027", "tax", "Winter 2027"],
+    ["Stagiaire en certification – Été 2027", "audit", "Summer 2027"],
+    ["Stagiaire en assurance de dommages", "insurance-risk", null],
+    ["Stage – Services-conseils financiers – Automne 2027", "advisory", "Fall 2027"],
+    ["Strategy and Transactions Intern 2027", "advisory", null],
+    ["Claims Co-op Student - Summer 2027", "insurance-risk", "Summer 2027"],
+    ["Branch Summer Student 2027", "banking", "Summer 2027"],
+    ["Internal Controls Co-op Student", "audit", null],
+    ["Relationship Manager Intern", "banking", null],
+    ["Tax Co-op / Articling Student", "tax", null],
     ["Tax Co-op Student, Winter 2027", "tax", "Winter 2027"],
     ["Stagiaire en audit – Été 2027", "audit", "Summer 2027"],
     ["Étudiant(e) — Comptabilité, automne 2027", "accounting", "Fall 2027"],
@@ -25,7 +34,11 @@ describe("classifyFinance", () => {
   test.each([
     "Software Engineer Intern, Capital Markets", "Campus Recruiter, Interns", "Student Banking Advisor", "Senior Associate, Audit",
     "Manager, Internship Program", "Accounting Clerk", "Summer Associate (Law)", "Intern Coordinator", "Mechanical Engineering Co-op",
-    "Data Analyst Intern", "Articling Student",
+    "Data Analyst Intern", "Articling Student", "Assurance Associate – Summer 2027 (Edmonton)", "Senior Tax Analyst - Summer 2027 start",
+    "Tax Senior Manager - Summer 2027", "Director, Finance - Fall 2027", "Lead Auditor (until Summer 2027)", "Financial Analyst (Contract until Fall 2027)",
+    "Accounts Receivable Specialist (Maternity Leave, until Summer 2027)", "Staff Accountant - January 2027 start", "Tax Manager - Fall 2027 recruitment",
+    "Payroll Administrator - Temporary until Spring 2027", "Accountant, Student Financial Services", "Insurance Advisor - Student Market",
+    "Business Development Representative - Winter 2027", "Cybersecurity Analyst Co-op - Risk", "Audit Talent Community - Students",
   ])("not a finance student role: %s", (title) => expect(classifyFinance(title)).toBeNull());
 
   test("an employment type of Intern in the text counts (Phenom sites)", () => {
@@ -37,6 +50,9 @@ describe("classifyTerm", () => {
   test.each([
     ["Summer 2027", "Summer 2027"], ["2027 Winter", "Winter 2027"], ["Fall-2027", "Fall 2027"], ["été 2027", "Summer 2027"],
     ["starts May 2027", "Summer 2027"], ["summer", null], ["2027", null], ["summer term 2026", "Summer 2026"],
+    ["Work term: January 2027 to April 2027. Applicants must be returning to full-time studies in Fall 2026", "Winter 2027"],
+    ["Summer 2026/2027 opportunity", "Summer 2027"], ["Posted Jun 2026. The term runs May 2027 to August 2027", "Summer 2027"],
+    ["Étudiant(e) — Comptabilité, automne 2027", "Fall 2027"],
   ])("%s", (text, term) => expect(classifyTerm(text)).toBe(term));
   test("termYear", () => {
     expect(termYear("Summer 2027")).toBe(2027);

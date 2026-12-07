@@ -67,7 +67,7 @@ export function App() {
 
   const jobs = load.status === "ready" ? load.file.jobs : [];
   const matches = useMemo(() => applyFilters(jobs, filters, now, applied), [jobs, filters, now, applied]);
-  const sources = useMemo(() => [...new Set(jobs.flatMap((j) => j.sources))].sort(), [jobs]);
+  const sources = useMemo(() => [...new Set(jobs.filter((j) => (j.track ?? "swe") === filters.view).flatMap((j) => j.sources))].sort(), [jobs, filters.view]);
   const newCount = useMemo(() => matches.filter((j) => isNewSince(j, lastVisit)).length, [matches, lastVisit]);
   const closeDrawer = useCallback(() => setOpen(null), []);
   const onToggleApplied = useCallback((job: Job) => {

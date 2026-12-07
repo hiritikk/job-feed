@@ -36,13 +36,15 @@ export const FIN_AREAS: [string, string][] = [
 /** The term chips: the coming year's seasons, then postings that name no term, then anything from an earlier year. */
 export const termOptions = (now: Date): [string, string][] => {
   const y = now.getUTCFullYear() + (now.getUTCMonth() >= 8 ? 1 : 0); // from September on, next year's terms are the ones being hired for
-  return [[`Winter ${y}`, `Winter ${y}`], [`Summer ${y}`, `Summer ${y}`], [`Fall ${y}`, `Fall ${y}`], [`Winter ${y + 1}`, `Winter ${y + 1}`], ["none", "Term not stated"], ["earlier", "Earlier terms"]];
+  return [[`Winter ${y}`, `Winter ${y}`], [`Summer ${y}`, `Summer ${y}`], [`Fall ${y}`, `Fall ${y}`], [`Winter ${y + 1}`, `Winter ${y + 1}`], ["later", "Other terms"], ["none", "Term not stated"], ["earlier", "Earlier terms"]];
 };
 const termKey = (job: Job, now: Date): string => {
   if (!job.term) return "none";
   const year = Number(/\d{4}/.exec(job.term)?.[0]);
   const first = Number(/\d{4}/.exec(termOptions(now)[0][0])?.[0]);
-  return year < first ? "earlier" : job.term;
+  if (year < first) return "earlier";
+  // Spring terms and terms past the chips ("Summer 2028") fall under one "Other terms" chip.
+  return termOptions(now).some(([key]) => key === job.term) ? job.term : "later";
 };
 
 export const defaultFilters = (view: Track = "swe"): Filters => (view === "fin" ? {

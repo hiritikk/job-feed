@@ -58,4 +58,5 @@
   tiers: [1, 2, 3]
   exclude_work_auth: []
   min_term_year: 2027
+  max_term_year: 2027 # graduates Fall 2027: a Summer 2028 internship is too late
   priority: { 1: default, 2: default, 3: default }

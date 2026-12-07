@@ -181,3 +181,18 @@ describe("fit ratings in alerts", () => {
     expect(planNotifications([job()], [rule], "https://x.example").messages[0].message).not.toContain("fit");
   });
 });
+
+describe("finance rule term years", () => {
+  const fin = loadAlertRules().find((r) => r.track === "fin")!;
+  const intern = (title: string, term: string | null) =>
+    job({ title, term, track: "fin", area: "accounting", level: "intern", roleType: "other", gradYear: null, workAuth: "unknown" });
+  test("a term in the title limits the year; one from the description does not", () => {
+    expect(matchesRule(intern("Accounting Co-op Student", "Fall 2026"), fin)).toBe(true);
+    expect(matchesRule(intern("Audit Intern - Summer 2026", "Summer 2026"), fin)).toBe(false);
+    expect(matchesRule(intern("Audit Intern - Summer 2027", "Summer 2027"), fin)).toBe(true);
+    expect(matchesRule(intern("Audit Intern - Summer 2028", "Summer 2028"), fin)).toBe(false);
+  });
+  test("a finance rule without its own topic is refused", () => {
+    expect(() => loadAlertRules("tests/fixtures/fin-rule-no-topic.yml")).toThrow(/topic_env/);
+  });
+});

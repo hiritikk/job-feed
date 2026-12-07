@@ -3,6 +3,7 @@ import { fitLabel, formatApplied, formatFound, formatPosted, shortUrlHost } from
 import type { Job } from "../lib/types";
 import { PrecisionMark, TrustMark, precisionText } from "./Marks";
 import { applyUrl } from "./JobRow";
+import { AREA_TEXT } from "./JobRow";
 
 const exactTime = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const dateOnly = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -60,7 +61,7 @@ export function JobDrawer({ job, now, applied, onClose, onToggleApplied }: { job
           <dt>Role</dt>
           <dd>
             {job.track === "fin" ? (
-              <>Internship, {job.area}{job.term ? `, ${job.term}` : ", term not stated"}</>
+              <>Internship, {(AREA_TEXT[job.area ?? ""] ?? job.area ?? "").toLowerCase()}{job.term ? `, ${job.term}` : ", term not stated"}</>
             ) : (
               <>
                 {job.roleType}, {job.level}

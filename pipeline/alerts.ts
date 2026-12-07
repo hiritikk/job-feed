@@ -1,6 +1,6 @@
 import type { AlertRule } from "./config.js";
 import { isMidLevelTitle } from "./classify.js";
-import { termYear } from "./finance.js";
+import { termYear, titleTerm } from "./finance.js";
 import type { Http, Job } from "./types.js";
 
 export type NtfyMessage = { title: string; message: string; click: string; priority: 1 | 2 | 3 | 4 | 5; ids: string[] };
@@ -15,10 +15,21 @@ function countryMatches(job: Job, rule: AlertRule): boolean {
   return job.remoteRegions.length === 0 || job.remoteRegions.some((r) => (rule.countries as string[]).includes(r));
 }
 
+/**
+ * Year limits look only at a term the title names: a description also mentions school years ("returning to studies in
+ * Fall 2026") and posting dates. No term in the title still matches.
+ */
+function termYearFits(job: Job, rule: AlertRule): boolean {
+  if (rule.min_term_year === undefined && rule.max_term_year === undefined) return true;
+  const year = termYear(titleTerm(job.title));
+  if (year === null) return true;
+  return year >= (rule.min_term_year ?? -Infinity) && year <= (rule.max_term_year ?? Infinity);
+}
+
 export function matchesRule(job: Job, rule: AlertRule): boolean {
   return (
     (rule.track ?? "swe") === (job.track ?? "swe") &&
-    (rule.min_term_year === undefined || (termYear(job.term) ?? rule.min_term_year) >= rule.min_term_year) &&
+    termYearFits(job, rule) &&
     job.closedAt === null &&
     job.linkStatus !== "dead" &&
     countryMatches(job, rule) &&

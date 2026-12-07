@@ -36,7 +36,10 @@ const alertRuleSchema = z.object({
   track: z.enum(["swe", "fin"]).optional(),
   topic_env: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional(),
   min_term_year: z.number().int().optional(),
+  max_term_year: z.number().int().optional(),
   priority: z.record(z.string(), z.enum(["high", "default", "low"])),
+}).refine((r) => (r.track ?? "swe") === "swe" || r.topic_env !== undefined, {
+  message: "a rule for another track needs its own topic_env, or its alerts would go to the software topic",
 });
 
 export type AlertRule = {
@@ -60,8 +63,9 @@ export type AlertRule = {
   track?: "swe" | "fin";
   /** Environment variable holding the ntfy topic this rule's alerts go to (default NTFY_TOPIC). */
   topic_env?: string;
-  /** When set, a posting whose stated work term is in an earlier year does not match (no stated term still matches). */
+  /** When set, a posting whose title names a work term in an earlier year does not match (no term in the title still matches). */
   min_term_year?: number;
+  max_term_year?: number;
   priority: Record<string, "high" | "default" | "low">;
 };
 

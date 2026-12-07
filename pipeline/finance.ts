@@ -1,7 +1,7 @@
 // Accounting and finance student roles (internships, co-ops, summer students) for a commerce student. This is a second
 // "track" of the feed, next to the software new-grad one: same sources, its own site view and its own phone alerts.
 // Recall over precision: when a posting looks like a student role in one of these areas, it is kept.
-import { classifyRoleType } from "./classify.js";
+import { classifyRoleType, isSenior } from "./classify.js";
 
 export type FinArea = "audit" | "tax" | "advisory" | "accounting" | "finance" | "banking" | "investments" | "insurance-risk" | "business";
 export const FIN_AREAS: FinArea[] = ["audit", "tax", "advisory", "accounting", "finance", "banking", "investments", "insurance-risk", "business"];
@@ -20,19 +20,29 @@ const NOT_STUDENT_ROLE = new RegExp([
   String.raw`\b(intern(ship)?|co-?op|student|campus|university) (program )?(coordinator|manager|recruiter|lead|specialist|advisor|partner)\b`,
   String.raw`\b(recruiter|coordinator|director|head of|vp)\b.*\b(intern(ship)?s?|co-?ops?|students?)\b`,
   String.raw`\bmanager(,\s*|\s+of\s+(the\s+)?)(intern(ship)?|co-?op|student|campus|university)`,
-  String.raw`\barticling\b`,
+  String.raw`\bstudent (financial services|market|segment|housing|residence)s?\b`,
+  String.raw`\b(talent (community|pool|network)|case competition|general application|expression of interest)\b`,
 ].join("|"), "i");
 
+/** Articling (the law clerkship) is not this track, unless the title also says it is a co-op or internship. */
+const ARTICLING = /\barticling\b/i;
+
+/** Words that make "Role – Summer 2027" a permanent, contract or graduate hire rather than a student term. */
+const NOT_A_TERM_HIRE = /\b(until|start(s|ing)?|contract|temporary|temp|term position|maternity|parental|leave|permanent|full[\s-]?time|new grad(uate)?|graduates?|grad|junior|staff|associate|accountant|specialist|administrator|representative|advis[oe]r|officer|coordinator|clerk|recruitment)\b/i;
+
+// Letters with accents need Unicode-aware word edges ("fiscalité", "économie").
+const W = (body: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${body})(?![\p{L}\p{N}])`, "iu");
 const AREAS: [FinArea, RegExp][] = [
-  ["audit", /\b(audit(or|ing)?|assurance|attest|v[ée]rification)\b/i],
-  ["tax", /\b(tax(ation)?|fiscalit[ée]|fiscal)\b/i],
-  ["advisory", /\b(advisory|deals?|transaction services|valuations?|forensic|restructuring|m&a|mergers|due diligence|consulting|consultant|conseil)\b/i],
-  ["accounting", /\b(accounting|accountants?|accounts (payable|receivable)|controllership|controller|financial reporting|bookkeep\w*|payroll|reconciliation|comptab\w*|cpa)\b/i],
-  ["banking", /\b(bank(ing)?|capital markets|global markets|markets|sales (&|and) trading|trading|credit|lending|wealth|private client|relationship manager|commercial (banking|financial)|corporate banking|investment banking|mortgage|treasury services)\b/i],
-  ["investments", /\b(investments?|asset management|portfolio|private (equity|markets|debt)|equity research|equities|fixed income|pension|fund (accounting|services|administration)|securities|infrastructure investments?|real estate investments?)\b/i],
-  ["insurance-risk", /\b(actuar(ial|y)|insurance|underwrit\w*|risk|compliance|anti-money laundering|aml|fraud)\b/i],
-  ["finance", /\b(finance|financial|fp&a|treasury|corporate development|budget(ing)?|pricing analyst|cost analyst|finances?)\b/i],
-  ["business", /\b(commerce|business|bcom|economics?|économi\w*)\b/i],
+  ["insurance-risk", W(String.raw`assurances? (de dommages|vie|collectives?|habitation|automobile|invalidit[ée]|de personnes)`)],
+  ["audit", W(String.raw`audit(or|ors|ing)?|assurance|attest|v[ée]rification|certification|internal controls?|contr[ôo]les? internes?|sox`)],
+  ["tax", W(String.raw`tax(es|ation)?|fiscalit[ée]|fiscal[e]?|imp[ôo]ts?`)],
+  ["advisory", W(String.raw`advisory|deals?|strategy (and|&) transactions|transaction services|valuations?|forensic|restructuring|m&a|mergers|due diligence|consulting|consultant|conseils?|services-conseils|[ée]valuation d'entreprises`)],
+  ["accounting", W(String.raw`accounting|accountants?|accounts (payable|receivable)|controllership|controller|financial reporting|bookkeep\p{L}*|payroll|reconciliation|comptab\p{L}*|cpa|paie`)],
+  ["banking", W(String.raw`bank(ing)?|branch|capital markets|global markets|markets|sales (&|and) trading|trading|credit|lending|wealth|private client|relationship manager|commercial (banking|financial)|corporate banking|investment banking|mortgage|treasury services|bancaires?|march[ée]s des capitaux|gestion de patrimoine|cr[ée]dit`)],
+  ["investments", W(String.raw`investments?|investissements?|asset management|portfolio|private (equity|markets|debt)|equity research|equities|fixed income|pension|fund (accounting|services|administration)|securities|quantitative|quant|infrastructure investments?|real estate investments?|placements?`)],
+  ["insurance-risk", W(String.raw`actuar(ial|y|iat)|insurance|underwrit\p{L}*|claims|risk|risques?|compliance|conformit[ée]|anti-money laundering|aml|fraud|souscription`)],
+  ["finance", W(String.raw`finance|financial|financi[eè]re?s?|fp&a|treasury|tr[ée]sorerie|corporate development|budget(ing)?|pricing analyst|cost analyst|finances?`)],
+  ["business", W(String.raw`commerce|business|bcom|economics?|[ée]conomi\p{L}*|commercial analyst`)],
 ];
 
 /** The posting is an internship as its own employment type says ("Employment type: Intern (Fixed Term)", from Phenom). */
@@ -46,14 +56,21 @@ export type FinanceInfo = { area: FinArea; term: string | null };
  */
 export function classifyFinance(title: string, text = ""): FinanceInfo | null {
   // A season and year in the title ("Assurance Associate – Summer 2027") marks a student or program role too.
-  const student = (STUDENT_TITLE.test(title) || STUDENT_TYPE.test(text) || classifyTerm(title) !== null) && !NOT_STUDENT_ROLE.test(title);
-  if (!student) return null;
+  const marked = STUDENT_TITLE.test(title) || STUDENT_TYPE.test(text);
+  // A season and year alone ("Assurance – Summer 2027") marks a student term only when nothing says senior, contract or graduate hire.
+  const termOnly = !marked && titleTerm(title) !== null && !isSenior(title) && !NOT_A_TERM_HIRE.test(title);
+  if (!(marked || termOnly) || NOT_STUDENT_ROLE.test(title)) return null;
+  if (ARTICLING.test(title) && !/\b(co-?op|intern(ship)?)\b/i.test(title)) return null;
+  if (/\b(senior|sr\.?|principal|director|head of|vp)\b/i.test(title) && !/\b(intern(ship)?|co-?op|student|stagiaire)\b/i.test(title)) return null;
   if (classifyRoleType(title) !== "other") return null; // "Software Engineer Intern, Capital Markets" is not this track
-  if (/\b(engineer(ing)?|developer|scientist|technician|mechanic|nurse|pharmac|teacher|driver|operator)\b/i.test(title)) return null;
+  if (/\b(engineer(ing)?|developer|scientist|technician|mechanic|nurse|pharmac|teacher|driver|operator|cyber\w*|data (analyst|analytics|science))\b/i.test(title)) return null;
   const area = AREAS.find(([, re]) => re.test(title))?.[0];
   if (!area) return null;
-  return { area, term: classifyTerm(title) ?? looseTitleTerm(title) ?? classifyTerm(text) };
+  return { area, term: titleTerm(title) ?? classifyTerm(text) };
 }
+
+/** The term the title names, if any. Only a title term is trusted for year limits: a description also mentions school years and posting dates. */
+export const titleTerm = (title: string): string | null => classifyTerm(title) ?? looseTitleTerm(title);
 
 // Season words and their spellings; letters with accents need Unicode-aware word edges.
 const SEASONS: [string, string][] = [["Summer", "summer|été|ete"], ["Fall", "fall|autumn|automne"], ["Winter", "winter|hiver"], ["Spring", "spring|printemps"]];
@@ -68,16 +85,21 @@ const MONTHS: [string, string][] = [
  * together ("Summer 2027", "2027 Summer", "May 2027"); a bare year or season is not enough. Null when none is stated.
  */
 export function classifyTerm(text: string): string | null {
+  // Every season or month with a year; the latest year wins ("returning to school in Fall 2026 … the May 2027 term"),
+  // and "Summer 2026/2027" counts as 2027. Within a year, the first one named wins.
+  const found: { term: string; year: number; at: number }[] = [];
+  const add = (season: string, year: string, at: number) => found.push({ term: `${season} ${year}`, year: Number(year), at });
+  const Y = String.raw`(20\d\d)(?:\s*[/-]\s*(20\d\d))?`;
   for (const [season, words] of SEASONS) {
-    const re = new RegExp(`${EDGE_L}(?:${words})${EDGE_R}\\s*(?:term|session|semester)?\\s*[-–,:]?\\s*(20\\d\\d)${EDGE_R}|${EDGE_L}(20\\d\\d)\\s*[-–]?\\s*(?:${words})${EDGE_R}`, "iu");
-    const m = re.exec(text);
-    if (m) return `${season} ${m[1] ?? m[2]}`;
+    const re = new RegExp(`${EDGE_L}(?:${words})${EDGE_R}\\s*(?:term|session|semester)?\\s*[-–,:]?\\s*${Y}${EDGE_R}|${EDGE_L}(20\\d\\d)\\s*[-–]?\\s*(?:${words})${EDGE_R}`, "giu");
+    for (const m of text.matchAll(re)) add(season, m[2] ?? m[1] ?? m[3], m.index);
   }
   for (const [season, words] of MONTHS) {
-    const m = new RegExp(`${EDGE_L}(?:${words})\\.?\\s+(20\\d\\d)${EDGE_R}`, "iu").exec(text);
-    if (m) return `${season} ${m[1]}`;
+    for (const m of text.matchAll(new RegExp(`${EDGE_L}(?:${words})\\.?\\s+${Y}${EDGE_R}`, "giu"))) add(season, m[2] ?? m[1], m.index);
   }
-  return null;
+  if (found.length === 0) return null;
+  found.sort((a, b) => b.year - a.year || a.at - b.at);
+  return found[0].term;
 }
 
 /** "2027 Global Markets Summer Analyst": a season word and a year anywhere in the title. */

@@ -192,10 +192,12 @@ describe("finance and accounting internships view", () => {
     expect(applyFilters(jobs, { ...f, areas: ["tax"] }, now).map((j) => j.id)).toEqual(["t"]);
     expect(applyFilters(jobs, { ...f, terms: ["Summer 2027", "none"] }, now).map((j) => j.id).sort()).toEqual(["a", "t"]);
     expect(applyFilters(jobs, { ...f, terms: ["earlier"] }, now).map((j) => j.id)).toEqual(["old"]);
+    const spring = { ...jobs.find((j) => j.id === "t")!, id: "spring", term: "Spring 2027" };
+    expect(applyFilters([...jobs, spring], { ...f, terms: ["later"] }, now).map((j) => j.id)).toEqual(["spring"]);
   });
 
   test("term chips follow the hiring season", () => {
-    expect(termOptions(now).map(([k]) => k)).toEqual(["Winter 2027", "Summer 2027", "Fall 2027", "Winter 2028", "none", "earlier"]);
+    expect(termOptions(now).map(([k]) => k)).toEqual(["Winter 2027", "Summer 2027", "Fall 2027", "Winter 2028", "later", "none", "earlier"]);
     expect(termOptions(new Date("2027-03-01T00:00:00Z"))[1][0]).toBe("Summer 2027");
   });
 

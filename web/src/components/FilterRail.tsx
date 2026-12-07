@@ -36,7 +36,8 @@ function Chip({ on, onClick, children, title }: { on: boolean; onClick: () => vo
 export function FilterRail({ jobs, filters, setFilters, sources, open, onClose, matchCount }: Props) {
   const [allCities, setAllCities] = useState(false);
   const set = (patch: Partial<Filters>) => setFilters({ ...filters, ...patch });
-  const cities = useMemo(() => cityOptions(jobs, filters.locations), [jobs, filters.locations]);
+  const viewJobs = useMemo(() => jobs.filter((j) => (j.track ?? "swe") === filters.view), [jobs, filters.view]);
+  const cities = useMemo(() => cityOptions(viewJobs, filters.locations), [viewJobs, filters.locations]);
   const shown = allCities ? cities.slice(0, 80) : cities.slice(0, 6);
   const selectedHidden = filters.cities.filter((c) => !shown.some((s) => s.city === c));
   const fin = filters.view === "fin";
