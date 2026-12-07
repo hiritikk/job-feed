@@ -221,4 +221,12 @@ describe("groupByDay", () => {
     const groups = groupByDay([at("a", today), at("b", today), at("c", yesterday), at("d", "2026-11-20T00:00:00.000Z", "day")], "posted", now);
     expect(groups.map((g) => [g.label, g.jobs.map((j) => j.id).join("")])).toEqual([["Today", "ab"], ["Yesterday", "c"], [expect.stringMatching(/20/), "d"]]);
   });
+  test("a day split by the sort order (a UTC date between local times) is still one group, and days run newest first", () => {
+    const now = new Date(2026, 11, 6, 15, 0);
+    const lateDec3 = new Date(2026, 11, 3, 18, 0).toISOString();
+    const dec2 = new Date(2026, 11, 2, 18, 0).toISOString();
+    const groups = groupByDay([at("x", lateDec3), at("date-only", "2026-12-03T00:00:00.000Z", "day"), at("y", dec2), at("z", new Date(2026, 11, 3, 9, 0).toISOString())], "posted", now);
+    expect(groups.map((g) => g.jobs.map((j) => j.id).join(","))).toEqual(["x,date-only,z", "y"]);
+    expect(new Set(groups.map((g) => g.key)).size).toBe(groups.length);
+  });
 });

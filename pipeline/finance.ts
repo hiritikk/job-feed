@@ -25,6 +25,9 @@ const NOT_STUDENT_ROLE = new RegExp([
   String.raw`\b(talent (community|pool|network)|case competition|general application|expression of interest)\b`,
 ].join("|"), "i");
 
+const TECH_WORDS = /\b(business intelligence|data|analytics|digital|technology|technologies|tech|software|it|information technology|systems|cyber\w*|cloud|product|ux|ui|ai|genai|machine learning|automation|web)\b/i;
+const CORE_FINANCE = /\b(audit\w*|tax\w*|accounting|accountants?|finance|financial|fp&a|treasury|actuar\w*|investments?|banking|bank|credit|underwrit\w*|wealth|capital markets|equity|fixed income|cpa|payroll|controller)\b/i;
+
 /** Articling (the law clerkship) is not this track, unless the title also says it is a co-op or internship. */
 const ARTICLING = /\barticling\b/i;
 
@@ -38,9 +41,9 @@ const AREAS: [FinArea, RegExp][] = [
   ["audit", W(String.raw`audit(or|ors|ing)?|assurance|attest|v[ée]rification|certification|internal controls?|contr[ôo]les? internes?|sox`)],
   ["tax", W(String.raw`tax(es|ation)?|fiscalit[ée]|fiscal[e]?|imp[ôo]ts?`)],
   ["advisory", W(String.raw`advisory|deals?|strategy (and|&) transactions|transaction services|valuations?|forensic|restructuring|m&a|mergers|due diligence|consulting|consultant|conseils?|services-conseils|[ée]valuation d'entreprises`)],
-  ["accounting", W(String.raw`accounting|accountants?|accounts (payable|receivable)|controllership|controller|financial reporting|bookkeep\p{L}*|payroll|reconciliation|comptab\p{L}*|cpa|paie`)],
+  ["accounting", W(String.raw`accounting|accountants?|accounts (payable|receivable)|receivables?|payables?|controllership|controller|controlling|financial reporting|corporate reporting|bookkeep\p{L}*|payroll|reconciliation|comptab\p{L}*|cpa|paie`)],
   ["banking", W(String.raw`bank(ing)?|branch|capital markets|global markets|markets|sales (&|and) trading|trading|credit|lending|wealth|private client|relationship manager|commercial (banking|financial)|corporate banking|investment banking|mortgage|treasury services|bancaires?|march[ée]s des capitaux|gestion de patrimoine|cr[ée]dit`)],
-  ["investments", W(String.raw`investments?|investissements?|asset management|portfolio|private (equity|markets|debt)|equity research|equities|fixed income|pension|fund (accounting|services|administration)|securities|quantitative|quant|infrastructure investments?|real estate investments?|placements?`)],
+  ["investments", W(String.raw`investments?|investissements?|asset management|portfolio|private (equity|markets|debt)|equity research|equities|fixed income|investor relations|credit ratings?|ratings analytical|pension|fund (accounting|services|administration)|securities|quantitative|quant|infrastructure investments?|real estate investments?|placements?`)],
   ["insurance-risk", W(String.raw`actuar(ial|y|iat)|insurance|underwrit\p{L}*|claims|risk|risques?|compliance|conformit[ée]|anti-money laundering|aml|fraud|souscription`)],
   ["finance", W(String.raw`finance|financial|financi[eè]re?s?|fp&a|treasury|tr[ée]sorerie|corporate development|budget(ing)?|pricing analyst|cost analyst|finances?`)],
   ["business", W(String.raw`commerce|business|bcom|economics?|[ée]conomi\p{L}*|commercial analyst`)],
@@ -64,10 +67,13 @@ export function classifyFinance(title: string, text = ""): FinanceInfo | null {
   if (ARTICLING.test(title) && !/\b(co-?op|intern(ship)?)\b/i.test(title)) return null;
   if (/\b(senior|sr\.?|principal|director|head of|vp)\b/i.test(title) && !/\b(intern(ship)?|co-?op|student|stagiaire)\b/i.test(title)) return null;
   // "Infrastructure" in a deals or private-equity title is an asset class, not a software team
-  if (classifyRoleType(title.replace(/\binfrastructure\b/gi, "")) !== "other") return null; // "Software Engineer Intern, Capital Markets" is not this track
+  if (classifyRoleType(title.replace(/\binfrastructure\b/gi, "")) !== "other") return null;
+  // Data, analytics and technology roles belong to the software side unless the title also names finance work
+  // ("Internal Audit Analytics Intern" stays; "Business Intelligence Analyst Co-op" and "Technology Consulting Intern" go).
+  if (TECH_WORDS.test(title) && !CORE_FINANCE.test(title)) return null; // "Software Engineer Intern, Capital Markets" is not this track
   if (/\b(engineer(ing)?|developer|scientist|technician|mechanic|nurse|pharmac|teacher|driver|operator|cyber\w*|data (analyst|analytics|science))\b/i.test(title)) return null;
-  const category = /\bcategory:\s*([^.]+)/i.exec(text)?.[1] ?? "";
-  const area = AREAS.find(([, re]) => re.test(title))?.[0] ?? (STUDENT_TYPE.test(text) ? AREAS.find(([, re]) => re.test(category))?.[0] : undefined);
+  // Only the title names the area: a list's own category ("finance") also covers safety, environment and data roles.
+  const area = AREAS.find(([, re]) => re.test(title))?.[0];
   if (!area) return null;
   return { area, term: titleTerm(title) ?? classifyTerm(text) };
 }
@@ -112,6 +118,12 @@ function looseTitleTerm(title: string): string | null {
   const season = SEASONS.find(([, words]) => new RegExp(`${EDGE_L}(?:${words})${EDGE_R}`, "iu").test(title))?.[0];
   return season ? `${season} ${year}` : null;
 }
+
+/**
+ * Re-checks a posting already filed as a finance student role against today's rules (it was a student role when filed,
+ * so only the area and the data/technology checks can change). Used to drop postings that older rules let in.
+ */
+export const stillFinance = (title: string): boolean => classifyFinance(title, "Employment type: Intern.") !== null;
 
 /** The year of a term ("Summer 2027" -> 2027), or null. */
 export const termYear = (term: string | null | undefined): number | null => (term ? Number(/\d{4}/.exec(term)?.[0]) || null : null);

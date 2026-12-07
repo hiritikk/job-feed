@@ -9,6 +9,7 @@ import { fetchHnHiring } from "./adapters/hn.js";
 import { fetchAdzuna, fetchJooble } from "./adapters/keyed.js";
 import { matchesRule, planCatchUp, planNotifications, sendNtfy } from "./alerts.js";
 import { classify, isSenior } from "./classify.js";
+import { stillFinance } from "./finance.js";
 import { loadAlertRules, loadCompanies, loadSources, type AlertRule } from "./config.js";
 import { norm } from "./dedupe.js";
 import { mergeRun, type SourceRun, type State } from "./diff.js";
@@ -67,7 +68,10 @@ function loadPrev(dataDir: string): { state: State; firstRun: boolean } {
   const file = JSON.parse(readFileSync(jobsPath, "utf8")) as JobsFile;
   const statePath = join(dataDir, "state.json");
   const alerted = existsSync(statePath) ? (JSON.parse(readFileSync(statePath, "utf8")) as { alerted: string[] }).alerted : [];
-  return { state: { jobs: file.jobs, health: Object.fromEntries(file.sources.map((s) => [s.source, s])), alerted }, firstRun: false };
+  // Finance postings that older classifier rules let in (safety, environment, data roles) leave the list.
+  const jobs = file.jobs.filter((j) => j.track !== "fin" || stillFinance(j.title));
+  if (jobs.length < file.jobs.length) console.log(`finance: ${file.jobs.length - jobs.length} postings no longer pass the rules and were removed`);
+  return { state: { jobs, health: Object.fromEntries(file.sources.map((s) => [s.source, s])), alerted }, firstRun: false };
 }
 
 function writeAtomic(path: string, data: unknown): void {
