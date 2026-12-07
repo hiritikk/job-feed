@@ -80,7 +80,11 @@ export type SourceHealth = {
   lastSuccessAt: string | null;
   jobCount: number;
   error?: string;
+  /** Boards of this source that failed or were skipped on the last run (company boards only), for checking by hand. */
+  blocked?: BlockedBoard[];
 };
+
+export type BlockedBoard = { name: string; tier: number; url: string };
 
 export type Http = {
   json<T = unknown>(url: string, init?: RequestInit): Promise<T>;

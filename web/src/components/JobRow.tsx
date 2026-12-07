@@ -1,4 +1,4 @@
-import { fitLabel, formatApplied, formatWhen, isPostedToday } from "../lib/format";
+import { fitLabel, formatApplied, formatWhen, isPostedToday, notRecheckedSince } from "../lib/format";
 import type { Job } from "../lib/types";
 
 const LEVEL_TEXT = { "new-grad": "New grad", "early-career": "Early career", intern: "Internship" } as const;
@@ -20,6 +20,7 @@ export function JobRow({ job, now, isNew, applied, onOpen, onToggleApplied, unde
   const remote = job.remote === "remote" ? `Remote${job.remoteRegions.length ? ` in ${job.remoteRegions.map((r) => REGION_TEXT[r] ?? r).join(", ")}` : ""}` : job.remote === "hybrid" ? "Hybrid" : null;
   const dead = job.linkStatus === "dead";
   const fit = fitLabel(job);
+  const stale = notRecheckedSince(job, now);
   const soft = job.postedPrecision === "none" || job.postedPrecision === "approx";
   return (
     <li className={`row tier${job.tier}${dead || job.closedAt ? " gone" : ""}${isNew ? " fresh" : ""}${isPostedToday(job, now) ? " today" : ""}${applied ? " applied" : ""}`}>
@@ -41,6 +42,7 @@ export function JobRow({ job, now, isNew, applied, onOpen, onToggleApplied, unde
           {job.workAuth === "restricted" && <span className="flag warn" title="The posting mentions citizenship, clearance or no visa sponsorship">Work authorization limits</span>}
           {dead && <span className="flag bad">link broken</span>}
           {job.closedAt && <span className="flag warn">Closed</span>}
+          {stale && <span className="flag warn" title="The employer's site has been blocking this feed since then, so the posting may have closed. Open it to check.">Not rechecked since {stale}</span>}
         </div>
       </div>
       <div className="actions">

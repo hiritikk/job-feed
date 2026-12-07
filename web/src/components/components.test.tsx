@@ -161,3 +161,11 @@ describe("SourcePanel", () => {
     expect(out).toContain("5 h ago");
   });
 });
+
+describe("a posting its board stopped showing us", () => {
+  test("is marked 'Not rechecked since' after two days, and not before", () => {
+    const row = (lastSeenAt: string) => html(<JobRow job={makeJob({ lastSeenAt })} now={NOW} isNew={false} onOpen={() => {}} applied={null} onToggleApplied={() => {}} />);
+    expect(row(hoursAgo(24 * 21))).toMatch(/Not rechecked since [A-Z][a-z]{2} \d+/);
+    expect(row(hoursAgo(12))).not.toContain("Not rechecked");
+  });
+});

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { fetchArbeitnow, fetchHimalayas, fetchJobicy, fetchRemoteOk, fetchRemotive, fetchTheMuse } from "./adapters/aggregators.js";
-import { ATS_FETCHERS } from "./adapters/ats.js";
+import { ATS_FETCHERS, boardPageUrl } from "./adapters/ats.js";
 import { bigTechAdapters } from "./adapters/bigtech/index.js";
 import { communityAdapters } from "./adapters/communityLists.js";
 import { fetchHnHiring } from "./adapters/hn.js";
@@ -18,7 +18,7 @@ import { createHttp } from "./http.js";
 import { createJev, type Jev } from "./jev.js";
 import { createProbe, verifyLinks, type Probe } from "./linkcheck.js";
 import { toSnippet } from "./normalize.js";
-import type { CompanyEntry, Http, Job, JobsFile, RawJob, Tier } from "./types.js";
+import type { BlockedBoard, CompanyEntry, Http, Job, JobsFile, RawJob, Tier } from "./types.js";
 
 export type RunOptions = {
   dataDir: string;
@@ -52,7 +52,9 @@ const FAMILY_CONCURRENCY: Partial<Record<string, number>> = { workday: 3 };
 // A family that keeps hitting the bot check must not push the run past the workflow's 30-minute limit (that would publish
 // and alert nothing from any source): after its budget, boards not yet started keep their previous jobs until next run.
 const FAMILY_BUDGET_MS: Partial<Record<string, number>> = { workday: 12 * 60_000 };
-const CARRY_MAX_DAYS = 14; // a board that keeps failing stops vouching for its old jobs after this long
+// A board that keeps failing stops vouching for its old jobs after this long. Long on purpose: Workday's bot check kept
+// most of its boards out for three weeks in Nov-Dec 2026, and their jobs should stay listed (marked "not rechecked").
+const CARRY_MAX_DAYS = 45;
 const MINOR_BOARDS_PER_RUN = 600;
 const RUN_SLOT_MS = 30 * 60_000;
 
@@ -60,7 +62,7 @@ const shardOf = (slug: string, shards: number): number => [...slug].reduce((h, c
 // Full listings: a job missing from one of these is really gone. Everything else returns only the newest N postings.
 const COMPLETE_SOURCES = new Set(["greenhouse", "lever", "ashby", "workable", "bamboohr", "recruitee", "rippling", "atlassian", "simplify", "vanshb03", "speedyapply", "speedyapply_ai", "hanzili", "jobright", "ambicuity", "applyguy", "coawp"]);
 
-type Task = { source: string; run: () => Promise<{ raw: RawJob[]; carried?: Job[]; ok?: boolean; error?: string }> };
+type Task = { source: string; run: () => Promise<{ raw: RawJob[]; carried?: Job[]; ok?: boolean; error?: string; blocked?: BlockedBoard[] }> };
 
 function loadPrev(dataDir: string): { state: State; firstRun: boolean } {
   const jobsPath = join(dataDir, "jobs.json");
@@ -105,12 +107,14 @@ function buildTasks(opts: RunOptions, prev: State, firstRun: boolean): Task[] {
         const budget = (opts.familyBudgetMs ?? FAMILY_BUDGET_MS)[family];
         const deadline = budget === undefined ? Infinity : (opts.clock ?? Date.now)() + budget;
         const skipped: string[] = [];
+        const blockedEntries: CompanyEntry[] = [];
         const slot = Math.floor(opts.now.getTime() / RUN_SLOT_MS);
         const due = entries.filter((e) => firstRun || e.tier <= 2 || shardOf(e.slug, shards) === slot % shards).sort((a, b) => a.tier - b.tier);
         for (const entry of entries) if (!due.includes(entry)) carried.push(...keep(entry)); // not this run's turn: keep what we know
         await pool(due, FAMILY_CONCURRENCY[family] ?? 8, async (entry) => {
           if ((opts.clock ?? Date.now)() > deadline) {
             skipped.push(entry.name);
+            blockedEntries.push(entry);
             carried.push(...keep(entry));
             return;
           }
@@ -118,6 +122,7 @@ function buildTasks(opts: RunOptions, prev: State, firstRun: boolean): Task[] {
             raw.push(...(await ATS_FETCHERS[family](entry, http)));
           } catch (err) {
             failed.push(`${entry.name} (${(err as Error).message})`);
+            blockedEntries.push(entry);
             // keep what we already knew about this company so one flaky board can't close its jobs
             carried.push(...keep(entry));
           }
@@ -128,7 +133,10 @@ function buildTasks(opts: RunOptions, prev: State, firstRun: boolean): Task[] {
         // `carried`); only a run where nothing answered is treated as a failed source.
         const tooMany = failed.length > due.length * FAMILY_FAILURE_LIMIT;
         const ok = due.length === 0 || failed.length < due.length;
-        return { raw, carried, ok, error: failed.length > 0 && (tooMany || !ok) ? `${failed.length}/${due.length} companies failed` : undefined };
+        const blocked: BlockedBoard[] = blockedEntries
+          .flatMap((e) => { const url = boardPageUrl(e); return url ? [{ name: e.name, tier: e.tier, url }] : []; })
+          .sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name));
+        return { raw, carried, ok, blocked, error: failed.length > 0 && (tooMany || !ok) ? `${failed.length}/${due.length} companies failed` : undefined };
       },
     });
   }
@@ -186,7 +194,7 @@ export async function runPipeline(opts: RunOptions): Promise<{ jobCount: number;
         });
         const rejected = out.raw.length - jobs.length;
         console.log(`${task.source}: ${out.raw.length} fetched, ${jobs.length} kept${rejected ? ` (${rejected} dropped: internships, senior, non-engineering, bad links)` : ""}`);
-        return { source: task.source, ok: out.ok ?? true, jobs: [...jobs, ...(out.carried ?? [])], error: out.error, complete: COMPLETE_SOURCES.has(task.source) };
+        return { source: task.source, ok: out.ok ?? true, jobs: [...jobs, ...(out.carried ?? [])], error: out.error, complete: COMPLETE_SOURCES.has(task.source), blocked: out.blocked };
       } catch (err) {
         console.warn(`${task.source}: FAILED ${(err as Error).message}`);
         return { source: task.source, ok: false, jobs: [], error: (err as Error).message, complete: COMPLETE_SOURCES.has(task.source) };

@@ -258,6 +258,11 @@ describe("runPipeline", () => {
     expect(file.jobs.map((j) => j.url)).toContain("https://boards.greenhouse.io/ok/jobs/2");
     expect(file.jobs.filter((j) => j.closedAt === null)).toHaveLength(5); // the failed boards' jobs are kept open
     expect(file.sources.find((s) => s.source === "greenhouse")).toMatchObject({ status: "ok", error: "3/4 companies failed" });
+    expect(file.sources.find((s) => s.source === "greenhouse")!.blocked).toEqual(["A", "B", "C"].map((name) => ({ name, tier: 1, url: `https://job-boards.greenhouse.io/${name.toLowerCase()}` })));
+    // three weeks blocked: the old jobs are still listed (the site marks them "not rechecked")
+    await go(new Date(t0.getTime() + 21 * 86_400_000));
+    const later21 = JSON.parse(readFileSync(join(dataDir, "jobs.json"), "utf8")) as JobsFile;
+    expect(later21.jobs.filter((j) => j.closedAt === null && /\/(a|b|c)\//.test(j.url))).toHaveLength(3);
   });
 
   test("minor boards are refreshed in rotating shards; skipped boards keep their jobs and stay open", async () => {
