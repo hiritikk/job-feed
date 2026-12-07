@@ -5,6 +5,9 @@ import { PrecisionMark, TrustMark, precisionText } from "./Marks";
 import { applyUrl } from "./JobRow";
 import { AREA_TEXT } from "./JobRow";
 
+const ROLE_TEXT: Record<string, string> = { sde: "Software", "ml-ai": "ML and AI", backend: "Backend", fullstack: "Full stack", infra: "Infrastructure", data: "Data", other: "Other" };
+const LEVEL_TEXT: Record<string, string> = { "new-grad": "New grad", "early-career": "Early career", intern: "Internship", other: "Level not stated" };
+
 const exactTime = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const dateOnly = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
 
@@ -31,13 +34,15 @@ export function JobDrawer({ job, now, applied, onClose, onToggleApplied }: { job
           <span className="company">{job.company}</span>
           {job.title}
         </h2>
-        <a className="apply big" href={url} target="_blank" rel="noopener noreferrer">
-          Apply on {shortUrlHost(url) || "the employer's site"}
-        </a>
-        <button type="button" className="mark-applied big" onClick={() => onToggleApplied(job)} aria-pressed={applied !== null}>
-          {applied ? "Applied" : "Mark applied"}
-        </button>
-        {applied && <small className="applied-on">You marked this applied on {formatApplied(applied)}. Click again to undo.</small>}
+        <div className="drawer-actions">
+          <a className="apply big" href={url} target="_blank" rel="noopener noreferrer">
+            Apply on {/myworkdayjobs\.com$/.test(shortUrlHost(url)) ? "Workday" : shortUrlHost(url) || "the employer's site"}
+          </a>
+          <button type="button" className="mark-applied big" onClick={() => onToggleApplied(job)} aria-pressed={applied !== null}>
+            {applied ? "Applied" : "Mark applied"}
+          </button>
+        </div>
+        {applied && <small className="applied-on">You marked this applied on {formatApplied(applied)}. Tap Applied to undo.</small>}
 
         <dl className="facts-list">
           <dt>Posted</dt>
@@ -64,8 +69,8 @@ export function JobDrawer({ job, now, applied, onClose, onToggleApplied }: { job
               <>Internship, {(AREA_TEXT[job.area ?? ""] ?? job.area ?? "").toLowerCase()}{job.term ? `, ${job.term}` : ", term not stated"}</>
             ) : (
               <>
-                {job.roleType}, {job.level}
-                {job.gradYear ? `, class of ${job.gradYear}` : ""}, tier {job.tier}
+                {ROLE_TEXT[job.roleType] ?? job.roleType}, {(LEVEL_TEXT[job.level] ?? job.level).toLowerCase()}
+                {job.gradYear ? `, class of ${job.gradYear}` : ""}, tier {job.tier} employer
               </>
             )}
           </dd>

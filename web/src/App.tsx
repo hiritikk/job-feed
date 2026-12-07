@@ -5,7 +5,7 @@ import { JobRow } from "./components/JobRow";
 import { PrecisionMark } from "./components/Marks";
 import { SourcePanel } from "./components/SourcePanel";
 import { DATA_URL, loadJobs, readApplied, readLastVisit, readRailHidden, toggleApplied, writeApplied, writeLastVisit, writeRailHidden } from "./lib/data";
-import { activeFilterCount, applyFilters, defaultFilters, filtersToSearch, isNewSince, searchToFilters, type Filters } from "./lib/filters";
+import { activeFilterCount, applyFilters, defaultFilters, filtersToSearch, groupByDay, isNewSince, searchToFilters, type Filters } from "./lib/filters";
 import type { Job, JobsFile } from "./lib/types";
 
 const PAGE = 150;
@@ -68,6 +68,7 @@ export function App() {
   const jobs = load.status === "ready" ? load.file.jobs : [];
   const matches = useMemo(() => applyFilters(jobs, filters, now, applied), [jobs, filters, now, applied]);
   const sources = useMemo(() => [...new Set(jobs.filter((j) => (j.track ?? "swe") === filters.view).flatMap((j) => j.sources))].sort(), [jobs, filters.view]);
+  const groups = useMemo(() => (filters.sort === "fit" ? [{ key: "all", label: "", jobs: matches }] : groupByDay(matches, filters.sort, now)), [matches, filters.sort, now]);
   const newCount = useMemo(() => matches.filter((j) => isNewSince(j, lastVisit)).length, [matches, lastVisit]);
   const closeDrawer = useCallback(() => setOpen(null), []);
   const onToggleApplied = useCallback((job: Job) => {
@@ -86,38 +87,41 @@ export function App() {
   };
 
   return (
-    <div className="app">
+    <div className="app" data-view={filters.view}>
       <header className="top">
-        <div className="brand">
-          <nav className="views" aria-label="Job lists">
-            <button type="button" aria-pressed={filters.view === "swe"} className={filters.view === "swe" ? "view on" : "view"} onClick={() => filters.view !== "swe" && setFilters(defaultFilters("swe"))}>
-              Software new grad
-            </button>
-            <button type="button" aria-pressed={filters.view === "fin"} className={filters.view === "fin" ? "view on" : "view"} onClick={() => filters.view !== "fin" && setFilters(defaultFilters("fin"))}>
-              Finance and accounting internships
-            </button>
-          </nav>
-          <h1>{filters.view === "fin" ? "Finance and accounting internships" : "Early-career jobs"}</h1>
-          <p>
-            {load.status === "ready" ? (
-              <>
-                <strong>{matches.length.toLocaleString()}</strong> {matches.length === 1 ? "job matches" : "jobs match"}
-                {newCount > 0 && <span className="new-count">{newCount} new since your last visit</span>}
-              </>
-            ) : (
-              "Loading the latest jobs"
-            )}
-          </p>
-        </div>
+        <nav className="views" aria-label="Job lists">
+          <button type="button" aria-pressed={filters.view === "swe"} className={filters.view === "swe" ? "view on" : "view"} onClick={() => filters.view !== "swe" && setFilters(defaultFilters("swe"))}>
+            Software new grad
+          </button>
+          <button type="button" aria-pressed={filters.view === "fin"} className={filters.view === "fin" ? "view on" : "view"} onClick={() => filters.view !== "fin" && setFilters(defaultFilters("fin"))}>
+            Finance internships
+          </button>
+        </nav>
+        <h1>{filters.view === "fin" ? "Finance and accounting internships" : "Early-career jobs"}</h1>
+        <p className="summary">
+          {load.status === "ready" ? (
+            <>
+              <strong>{matches.length.toLocaleString()}</strong> {matches.length === 1 ? "job matches" : "jobs match"}
+              {newCount > 0 && <span className="new-count">{newCount} new since your last visit</span>}
+            </>
+          ) : (
+            "Loading the latest jobs"
+          )}
+        </p>
+      </header>
+
+      <div className="toolbar">
         <label className="search">
           <span className="visually-hidden">Search title, company or city</span>
-          <input type="search" placeholder="Search title, company or city" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M12.8 12.8l4.2 4.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+          <input type="search" placeholder="Search jobs or companies" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
         </label>
         <button type="button" className="filters-btn" aria-expanded={!railHidden} onClick={toggleFilters}>
-          {railHidden ? "Show filters" : "Hide filters"}
+          <span className="wide-only">{railHidden ? "Show filters" : "Hide filters"}</span>
+          <span className="narrow-only">Filters</span>
           {active > 0 && <span className="count-pill">{active}</span>}
         </button>
-      </header>
+      </div>
 
       <div className={railHidden ? "body no-rail" : "body"}>
         <FilterRail jobs={jobs} filters={filters} setFilters={setFilters} sources={sources} open={railOpen} onClose={() => setRailOpen(false)} matchCount={matches.length} />
@@ -139,11 +143,29 @@ export function App() {
           )}
           {matches.length > 0 && (
             <>
-              <ol className="rows">
-                {matches.slice(0, limit).map((job) => (
-                  <JobRow key={job.id} job={job} now={now} isNew={isNewSince(job, lastVisit)} applied={applied[job.id] ?? null} onOpen={setOpen} onToggleApplied={onToggleApplied} />
-                ))}
-              </ol>
+              {(() => {
+                let left = limit;
+                return groups.map((g) => {
+                  const shown = g.jobs.slice(0, Math.max(0, left));
+                  left -= shown.length;
+                  if (shown.length === 0) return null;
+                  return (
+                    <section key={g.key} className="day" aria-label={g.label || undefined}>
+                      {g.label && (
+                        <h2 className="day-head">
+                          {g.label}
+                          <span className="day-count">{g.jobs.length}</span>
+                        </h2>
+                      )}
+                      <ol className="rows">
+                        {shown.map((job) => (
+                          <JobRow key={job.id} job={job} now={now} underDayHeading={filters.sort === "posted"} isNew={isNewSince(job, lastVisit)} applied={applied[job.id] ?? null} onOpen={setOpen} onToggleApplied={onToggleApplied} />
+                        ))}
+                      </ol>
+                    </section>
+                  );
+                });
+              })()}
               {matches.length > limit && (
                 <button type="button" className="more" onClick={() => setLimit(limit + PAGE)}>
                   Show {Math.min(PAGE, matches.length - limit)} more of {matches.length - limit} remaining

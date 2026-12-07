@@ -183,3 +183,33 @@ export function searchToFilters(search: string): Filters {
   f.q = p.get("q") ?? "";
   return f;
 }
+
+export type DayGroup = { key: string; label: string; jobs: Job[] };
+
+/**
+ * Splits an already-sorted list into runs by calendar day ("Today", "Yesterday", "Wednesday", "Nov 28"), by the date the
+ * list is sorted on. A date-only posting is a UTC date; anything else is read in the viewer's time zone.
+ */
+export function groupByDay(jobs: Job[], sort: Filters["sort"], now: Date): DayGroup[] {
+  const ymd = (d: Date, utc: boolean): string =>
+    utc ? d.toISOString().slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const today = ymd(now, false);
+  const yesterday = ymd(new Date(now.getTime() - 86_400_000), false);
+  const label = (key: string): string => {
+    if (key === today) return "Today";
+    if (key === yesterday) return "Yesterday";
+    const d = new Date(`${key}T12:00:00`);
+    const days = (now.getTime() - d.getTime()) / 86_400_000;
+    if (days < 7 && days > 0) return d.toLocaleDateString(undefined, { weekday: "long" });
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
+  };
+  const groups: DayGroup[] = [];
+  for (const job of jobs) {
+    const iso = sort === "found" ? job.firstSeenAt : effectiveDate(job);
+    const key = ymd(new Date(iso), sort !== "found" && job.postedPrecision === "day");
+    const last = groups.at(-1);
+    if (last && last.key === key) last.jobs.push(job);
+    else groups.push({ key, label: label(key), jobs: [job] });
+  }
+  return groups;
+}

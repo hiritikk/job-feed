@@ -6,9 +6,17 @@ const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 function vars(block: string): Record<string, string> {
   return Object.fromEntries([...block.matchAll(/--([a-z-]+):\s*(#[0-9a-fA-F]{6})/g)].map((m) => [m[1], m[2]]));
 }
-const light = vars(css.slice(css.indexOf(":root {"), css.indexOf("@media (prefers-color-scheme: dark)")));
+const block = (selector: string, from = 0): string => {
+  const at = css.indexOf(selector, from);
+  if (at < 0) throw new Error(`no ${selector} block`);
+  return css.slice(at, css.indexOf("}", at));
+};
 const darkStart = css.indexOf("@media (prefers-color-scheme: dark)");
-const dark = { ...light, ...vars(css.slice(darkStart, css.indexOf("*, *::before", darkStart))) };
+const light = vars(block(":root {"));
+const dark = { ...light, ...vars(block(":root:not([data-theme=\"light\"]) {", darkStart)) };
+// The finance list swaps the accent colours
+const finLight = { ...light, ...vars(block('[data-view="fin"] {')) };
+const finDark = { ...dark, ...vars(block('[data-view="fin"] {', darkStart)) };
 
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -26,7 +34,7 @@ const AA: [string, string][] = [
   ["accent", "accent-wash"], ["warn", "warn-wash"], ["done", "done-wash"], ["ok", "surface"], ["bad", "surface"], ["ink", "chip"],
 ];
 
-describe.each([["light", light], ["dark", dark]] as const)("%s theme contrast", (_name, theme) => {
+describe.each([["light", light], ["dark", dark], ["finance light", finLight], ["finance dark", finDark]] as const)("%s theme contrast", (_name, theme) => {
   test.each(STRONG)("%s on %s is at least 7:1", (fg, bg) => {
     expect(theme[fg], `missing --${fg}`).toBeDefined();
     expect(ratio(theme[fg], theme[bg])).toBeGreaterThanOrEqual(7);
