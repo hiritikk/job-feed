@@ -167,6 +167,12 @@ a { color: var(--accent); }
 .state button { padding: 0.6rem 1.1rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-weight: 600; }
 .state.error h2 { color: var(--bad); }
 
+/* employers whose sites blocked the feed: a quiet line above the list that opens into links */
+.blocked { margin: 0.25rem 0 0.75rem; padding: 0.6rem 0.85rem; border-radius: var(--radius); background: var(--warn-wash); color: var(--warn); font-size: 0.9rem; }
+.blocked summary { cursor: pointer; font-weight: 600; }
+.blocked .hint { margin: 0.5rem 0; color: var(--warn); }
+.blocked .chip { background: var(--surface); }
+
 /* the "how it works" material lives at the bottom, out of the way */
 .about { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--line); color: var(--ink-soft); font-size: 0.92rem; }
 .about p { margin: 0 0 0.75rem; max-width: 60ch; }

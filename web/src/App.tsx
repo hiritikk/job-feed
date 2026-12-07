@@ -6,7 +6,7 @@ import { PrecisionMark } from "./components/Marks";
 import { SourcePanel } from "./components/SourcePanel";
 import { DATA_URL, loadJobs, readApplied, readLastVisit, readRailHidden, toggleApplied, writeApplied, writeLastVisit, writeRailHidden } from "./lib/data";
 import { activeFilterCount, applyFilters, defaultFilters, filtersToSearch, groupByDay, isNewSince, searchToFilters, type Filters } from "./lib/filters";
-import type { Job, JobsFile } from "./lib/types";
+import type { BlockedBoard, Job, JobsFile } from "./lib/types";
 
 const PAGE = 150;
 const RELOAD_MS = 5 * 60_000;
@@ -69,6 +69,12 @@ export function App() {
   const matches = useMemo(() => applyFilters(jobs, filters, now, applied), [jobs, filters, now, applied]);
   const sources = useMemo(() => [...new Set(jobs.filter((j) => (j.track ?? "swe") === filters.view).flatMap((j) => j.sources))].sort(), [jobs, filters.view]);
   const groups = useMemo(() => (filters.sort === "fit" ? [{ key: "all", label: "", jobs: matches }] : groupByDay(matches, filters.sort, now)), [matches, filters.sort, now]);
+  // Big employers whose job sites blocked the feed on the last run: the person can still check them by hand.
+  const blocked = useMemo(() => {
+    const seen = new Map<string, BlockedBoard>();
+    for (const s of load.status === "ready" ? load.file.sources : []) for (const b of s.blocked ?? []) if (b.tier <= 2 && !seen.has(b.name)) seen.set(b.name, b);
+    return [...seen.values()].sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name));
+  }, [load]);
   const newCount = useMemo(() => matches.filter((j) => isNewSince(j, lastVisit)).length, [matches, lastVisit]);
   const closeDrawer = useCallback(() => setOpen(null), []);
   const onToggleApplied = useCallback((job: Job) => {
@@ -126,6 +132,21 @@ export function App() {
       <div className={railHidden ? "body no-rail" : "body"}>
         <FilterRail jobs={jobs} filters={filters} setFilters={setFilters} sources={sources} open={railOpen} onClose={() => setRailOpen(false)} matchCount={matches.length} />
         <main>
+          {blocked.length > 0 && (
+            <details className="blocked">
+              <summary>
+                {blocked.length} big {blocked.length === 1 ? "employer is" : "employers are"} blocking this feed. Check {blocked.length === 1 ? "it" : "them"} yourself.
+              </summary>
+              <p className="hint">Their new postings can't reach this list until they let the feed in again. Each link opens the employer's own job site.</p>
+              <div className="chips">
+                {blocked.map((b) => (
+                  <a key={b.name} className="chip" href={b.url} target="_blank" rel="noopener noreferrer">
+                    {b.name}
+                  </a>
+                ))}
+              </div>
+            </details>
+          )}
           {load.status === "loading" && <p className="state" role="status">Loading the latest jobs…</p>}
           {load.status === "error" && (
             <div className="state error" role="alert">

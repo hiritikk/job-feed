@@ -1,10 +1,10 @@
 import { dedupe, fuzzyKey, reqKey } from "./dedupe.js";
 import { canonicalUrl } from "./normalize.js";
-import type { Job, SourceHealth } from "./types.js";
+import type { BlockedBoard, Job, SourceHealth } from "./types.js";
 
 export type State = { jobs: Job[]; health: Record<string, SourceHealth>; alerted: string[] };
 /** `complete: false` marks a windowed listing (newest N only): absence from it says nothing about whether a job is still open. */
-export type SourceRun = { source: string; ok: boolean; jobs: Job[]; error?: string; complete?: boolean };
+export type SourceRun = { source: string; ok: boolean; jobs: Job[]; error?: string; complete?: boolean; blocked?: BlockedBoard[] };
 
 const DAY = 86_400_000;
 const CLOSED_KEEP_DAYS = 7;
@@ -34,13 +34,13 @@ export function mergeRun(prev: State, runs: SourceRun[], now: Date): { jobs: Job
     }
     if (problem === null) {
       // An ok run can still report a problem (e.g. "40/93 companies failed"): keep it visible on the site.
-      health.push({ source: run.source, status: "ok", lastSuccessAt: nowIso, jobCount: run.jobs.length, ...(run.error ? { error: run.error } : {}) });
+      health.push({ source: run.source, status: "ok", lastSuccessAt: nowIso, jobCount: run.jobs.length, ...(run.error ? { error: run.error } : {}), ...(run.blocked?.length ? { blocked: run.blocked } : {}) });
     } else {
       stale.add(run.source);
       const everSucceeded = before?.lastSuccessAt != null;
       health.push({
         source: run.source, status: everSucceeded ? "stale" : "failed", lastSuccessAt: before?.lastSuccessAt ?? null,
-        jobCount: everSucceeded ? prevCount : 0, error: problem,
+        jobCount: everSucceeded ? prevCount : 0, error: problem, ...(run.blocked?.length ? { blocked: run.blocked } : {}),
       });
     }
   }

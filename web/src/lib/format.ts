@@ -66,3 +66,10 @@ export function shortUrlHost(url: string): string {
     return "";
   }
 }
+
+/**
+ * "Nov 15" when an open posting has not been seen on its source for over two days (its board has been blocking the feed),
+ * so it may have closed since; null when it was seen recently.
+ */
+export const notRecheckedSince = (job: Job, now: Date): string | null =>
+  job.closedAt === null && now.getTime() - new Date(job.lastSeenAt).getTime() > 2 * 86_400_000 ? formatApplied(job.lastSeenAt) : null;

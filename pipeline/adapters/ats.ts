@@ -18,3 +18,20 @@ export const ATS_FETCHERS = {
   workable: fetchWorkable, smartrecruiters: fetchSmartRecruiters, bamboohr: fetchBambooHr, recruitee: fetchRecruitee, rippling: fetchRippling,
   phenom: fetchPhenom,
 } as const satisfies Record<string, AtsFetcher>;
+
+/** The board's own public page, for a person to open when the feed cannot read it. Null for bespoke adapters. */
+export function boardPageUrl(e: CompanyEntry): string | null {
+  switch (e.ats) {
+    case "workday": return e.site && e.wd !== undefined ? `https://${e.slug}.wd${e.wd}.myworkdayjobs.com/${e.site}` : null;
+    case "greenhouse": return `https://job-boards.greenhouse.io/${e.slug}`;
+    case "lever": return `https://jobs.lever.co/${e.slug}`;
+    case "ashby": return `https://jobs.ashbyhq.com/${e.slug}`;
+    case "bamboohr": return `https://${e.slug}.bamboohr.com/careers`;
+    case "workable": return `https://apply.workable.com/${e.slug}/`;
+    case "smartrecruiters": return `https://careers.smartrecruiters.com/${e.slug}`;
+    case "recruitee": return `https://${e.slug}.recruitee.com/`;
+    case "rippling": return `https://ats.rippling.com/${e.slug}/jobs`;
+    case "phenom": return `https://${e.slug}/${e.site ?? "global/en"}/search-results`;
+    default: return null;
+  }
+}
