@@ -156,6 +156,7 @@ export function classify(raw: RawJob, tierOf: (company: string) => Tier, now: Da
     workAuth: classifyWorkAuth(`${raw.title} ${text}`, raw.sponsorshipHint),
     tier: tierOf(raw.company),
     snippet: toSnippet(raw.descriptionHtml ?? "", 400),
+    ...(raw.reqId ? { reqId: raw.reqId } : {}),
     ...(fin ? { track: "fin" as const, area: fin.area, term: fin.term } : {}),
   };
 }

@@ -13,8 +13,10 @@ type PhJob = {
 };
 type PhResponse = { refineSearch?: { status?: number; totalHits?: number; data?: { jobs?: PhJob[] } } };
 
-const PAGE = 100; // the most the endpoint serves per request
-const MAX_PAGES = 20;
+// Large pages: paging through 100 at a time returned an unstable order (different postings skipped and repeated on each
+// read, 7-16% at RBC), so this reads few pages, keeps each posting once, and is not treated as a complete listing.
+const PAGE = 500;
+const MAX_PAGES = 6;
 
 const slugify = (s: string): string => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "job";
 const decode = (s: string): string => s.replace(/&amp;/g, "&").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&#xa;/gi, " ");
@@ -23,7 +25,7 @@ export async function fetchPhenom(entry: CompanyEntry, http: Http): Promise<RawJ
   const [country, lang] = (entry.site ?? "ca/en").split("/");
   if (!country || !lang) throw new Error(`phenom ${entry.slug}: site must look like "ca/en"`);
   const origin = `https://${entry.slug}`;
-  const out: RawJob[] = [];
+  const out = new Map<string, RawJob>();
   let total = Infinity;
   for (let page = 0; page < MAX_PAGES && page * PAGE < total; page++) {
     const data = await http.json<PhResponse>(`${origin}/widgets`, {
@@ -38,17 +40,20 @@ export async function fetchPhenom(entry: CompanyEntry, http: Http): Promise<RawJ
     const rs = data?.refineSearch;
     const jobs = rs?.data?.jobs;
     if (!rs || !Array.isArray(jobs)) throw new Error(`phenom ${entry.slug}: response has no refineSearch.data.jobs`);
-    if (page === 0) total = rs.totalHits ?? jobs.length;
+    if (page === 0) {
+      total = rs.totalHits ?? jobs.length;
+      if (total > MAX_PAGES * PAGE) throw new Error(`phenom ${entry.slug}: ${total} postings is more than the ${MAX_PAGES * PAGE} this reader pages through`);
+    }
     if (jobs.length === 0) break;
     for (const j of jobs) {
       const id = j.jobId ?? j.reqId;
-      if (!id || !j.title) continue;
+      if (!id || !j.title || out.has(String(id))) continue;
       const title = decode(j.title);
       const locations = (j.multi_location?.length ? j.multi_location : [j.location ?? j.cityStateCountry ?? ""]).map(decode).filter(Boolean);
       // The employment type ("Intern (Fixed Term)") is kept in the text so the classifier can see it.
       const teaser = [j.type ? `Employment type: ${j.type}.` : "", j.category ? `Category: ${j.category}.` : "", j.descriptionTeaser ?? ""].filter(Boolean).join(" ");
-      out.push({
-        source: "phenom", sourceId: String(id), company: entry.name, title,
+      out.set(String(id), {
+        source: "phenom", sourceId: String(id), reqId: String(id), company: entry.name, title,
         url: `${origin}/${country}/${lang}/job/${encodeURIComponent(String(id))}/${slugify(title)}`,
         locations, postedAt: toIso(j.postedDate ?? j.dateCreated), descriptionHtml: decode(teaser),
         // most sites stamp the posting date at midnight: that is a day, not an exact time
@@ -56,6 +61,5 @@ export async function fetchPhenom(entry: CompanyEntry, http: Http): Promise<RawJ
       });
     }
   }
-  if (total > MAX_PAGES * PAGE) throw new Error(`phenom ${entry.slug}: ${total} postings is more than the ${MAX_PAGES * PAGE} this reader pages through`);
-  return out;
+  return [...out.values()];
 }

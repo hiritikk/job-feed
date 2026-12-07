@@ -17,7 +17,15 @@ export type WorkdayOptions = {
 
 const PAGE = 20;
 const DAY = 86_400_000;
-const DEFAULT_RETRY_DELAYS_MS = [4_000, 10_000, 20_000];
+// Short on purpose: http.ts already retries a 429 once, and the run gives Workday a time budget (run.ts).
+const DEFAULT_RETRY_DELAYS_MS = [3_000, 8_000];
+
+/** "…/Analyst--Global-Markets_R260027057" -> "R260027057"; the same id names the opening on the employer's other sites. */
+export function workdayReqId(externalPath: string, bullet?: string): string | undefined {
+  const tail = /_([A-Za-z]{0,4}-?\d{4,}(?:-\d+)?)$/.exec(externalPath)?.[1];
+  if (tail) return tail;
+  return bullet && /^[A-Za-z]{0,4}-?\d{4,}(-\d+)?$/.test(bullet) ? bullet : undefined;
+}
 
 /** Workday only exposes relative dates ("Posted 7 Days Ago"); the result is approximate. */
 export function parseWorkdayPosted(text: string, now: Date): string {
@@ -41,6 +49,8 @@ export type CanadaFilter = { param: string; ids: string[]; country: boolean };
  */
 export function findCanadaFilter(facets: WdFacet[] | undefined): CanadaFilter | null {
   let best: CanadaFilter | null = null;
+  // A value spelled "Canada" counts as the country filter only in a facet that is about countries ("locationCountry",
+  // "Location_Country"); elsewhere (a city list, a job family) it is just one more Canadian place.
   const visit = (param: string | undefined, values: WdFacetValue[] | undefined): CanadaFilter | null => {
     const ids: string[] = [];
     for (const v of values ?? []) {
@@ -50,7 +60,7 @@ export function findCanadaFilter(facets: WdFacet[] | undefined): CanadaFilter | 
         continue;
       }
       if (!param || !v.id || !v.descriptor) continue;
-      if (/^\s*canada\s*$/i.test(v.descriptor)) return { param, ids: [v.id], country: true };
+      if (/^\s*canada\s*$/i.test(v.descriptor) && /country/i.test(param)) return { param, ids: [v.id], country: true };
       if (parseLocations([v.descriptor]).countries.includes("CA")) ids.push(v.id);
     }
     if (param && ids.length > 0 && (!best || ids.length > best.ids.length)) best = { param, ids, country: false };
@@ -98,6 +108,7 @@ export async function fetchWorkday(entry: CompanyEntry, http: Http, opts: Workda
       seen.set(j.externalPath, {
         source: "workday",
         sourceId: j.bulletFields?.[0] ?? j.externalPath,
+        reqId: workdayReqId(j.externalPath, j.bulletFields?.[0]),
         company: entry.name,
         title: j.title,
         url: `${base}/${entry.site}${j.externalPath}`,
@@ -119,7 +130,13 @@ export async function fetchWorkday(entry: CompanyEntry, http: Http, opts: Workda
   const searchText = canada ? "" : "Canada"; // no Canadian facet value: fall back to a text search
   let total = Infinity; // Workday only reports `total` on the first page
   for (let p = 0; p < maxPages && p * PAGE < total; p++) {
-    const data = await page({ appliedFacets, limit: PAGE, offset: p * PAGE, searchText });
+    let data: WdPage;
+    try {
+      data = await page({ appliedFacets, limit: PAGE, offset: p * PAGE, searchText });
+    } catch (err) {
+      if (seen.size === 0) throw err;
+      break; // Workday is a windowed source: what was read is still good, and nothing is closed for being absent
+    }
     if (p === 0) total = data.total ?? data.jobPostings!.length;
     if (data.jobPostings!.length === 0) break;
     add(data.jobPostings!, canada ? "Canada" : null);

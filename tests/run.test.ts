@@ -197,6 +197,23 @@ describe("runPipeline", () => {
     expect(ctx.ntfy.map((m) => [m.topic, m.title])).toEqual([["t", "Acme: Software Engineer, New Grad 2"], ["f", "Acme: Tax Co-op Student"]]);
   });
 
+  test("a family out of time starts no more boards; the boards it skipped keep their jobs open", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "run-budget-"));
+    const job = (slug: string) => ({ jobs: [{ id: slug.length, title: "Software Engineer, New Grad", absolute_url: `https://boards.greenhouse.io/${slug}/jobs/1`, location: { name: "Toronto, ON" }, first_published: "2026-10-27T08:00:00Z", content: "" }] });
+    let clock = 0;
+    const fetched: string[] = [];
+    const http: Http = { json: async (url: string) => { const slug = /boards\/([^/]+)\/jobs/.exec(url)![1]; fetched.push(slug); clock += 60_000; return job(slug) as never; }, text: async () => "" };
+    const entries: CompanyEntry[] = ["a", "bb", "ccc"].map((slug) => ({ name: slug, ats: "greenhouse", slug, tier: 1 }));
+    const probe: Probe = async (url) => ({ status: 200, finalUrl: url });
+    const go = (now: Date, budget: number) => runPipeline({ dataDir, now, http, probe, env: {}, companies: entries, rules, siteUrl: "https://s.app", sources: {}, clock: () => clock, familyBudgetMs: { greenhouse: budget } });
+    await go(t0, Infinity);
+    fetched.length = 0;
+    await go(later(30), 30_000); // the first board uses up the budget
+    expect(fetched).toHaveLength(1);
+    const file = JSON.parse(readFileSync(join(dataDir, "jobs.json"), "utf8")) as JobsFile;
+    expect(file.jobs.filter((j) => j.closedAt === null)).toHaveLength(3);
+  });
+
   test("a company listed twice keeps its best tier, whichever file lists it last", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "run-tier-"));
     const listed: CompanyEntry[] = [{ name: "Snowflake", ats: "ashby", slug: "snowflake", tier: 1 }, { name: "snowflake", ats: "ashby", slug: "snowflake-auto", tier: 3 }];

@@ -47,6 +47,8 @@ export type Job = {
   snippet: string;
   /** Absent until the posting has been rated (and always absent when fit ratings are off). */
   fit?: Fit;
+  /** Employer requisition id (see RawJob.reqId); absent when the source has none. */
+  reqId?: string;
   /** Absent on software postings and on data published before tracks existed. */
   track?: Track;
   /** fin track: the area (audit, tax, banking, ...) and the work term the posting names ("Summer 2027"), if any. */
@@ -67,6 +69,9 @@ export type RawJob = {
   descriptionHtml?: string;
   remoteHint?: boolean;
   sponsorshipHint?: string;
+  /** The employer's requisition id when the source exposes one (Workday, Phenom): the same opening carries it on every
+   * site the employer runs, so it identifies duplicates across sources and across an employer's campus and main sites. */
+  reqId?: string;
 };
 
 export type SourceHealth = {

@@ -47,6 +47,7 @@ export type Job = {
   fit?: Fit;
   /** Absent on software postings. */
   track?: Track;
+  reqId?: string;
   /** fin track: area (audit, tax, banking, ...) and the work term the posting names ("Summer 2027"), if any. */
   area?: string;
   term?: string | null;

@@ -1,6 +1,6 @@
 import { describe, test, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { fetchWorkday, parseWorkdayPosted } from "../pipeline/adapters/workday.js";
+import { fetchWorkday, findCanadaFilter, parseWorkdayPosted, workdayReqId } from "../pipeline/adapters/workday.js";
 import { fetchWorkable } from "../pipeline/adapters/workable.js";
 import { fetchSmartRecruiters } from "../pipeline/adapters/smartrecruiters.js";
 import type { CompanyEntry, Http } from "../pipeline/types.js";
@@ -98,6 +98,26 @@ describe("fetchWorkday", () => {
   test("a payload without jobPostings throws", async () => {
     const http: Http = { json: async () => ({ errorCode: "x" }) as never, text: async () => "" };
     await expect(fetchWorkday(nvidia, http, noWait)).rejects.toThrow(/jobPostings/);
+  });
+
+  test("a later page that fails keeps what was already read", async () => {
+    let n = 0;
+    const http: Http = { json: async () => { if (n++ === 2) throw new Error("HTTP 500 x"); return { total: 100, facets: countryFacets, jobPostings: [post(n)] } as never; }, text: async () => "" };
+    expect(await fetchWorkday(nvidia, http, noWait)).toHaveLength(2);
+  });
+
+  test("requisition ids come from the posting path (the id the employer's other sites use)", () => {
+    expect(workdayReqId("/job/Toronto-ON-CAN/Analyst--Global-Markets_R260027057", "R260027057")).toBe("R260027057");
+    expect(workdayReqId("/job/Waterloo/Engineer_JR26101403-1")).toBe("JR26101403-1");
+    expect(workdayReqId("/job/x/Some-Title", "Toronto")).toBeUndefined();
+  });
+
+  test("'Canada' outside a country facet is not taken as the country filter", () => {
+    const facets = [
+      { facetParameter: "locations", values: [{ descriptor: "Canada", id: "remote-ca" }, { descriptor: "Toronto, ON", id: "to" }] },
+      { facetParameter: "Location_Country", values: [{ descriptor: "Canada", id: "ca" }] },
+    ];
+    expect(findCanadaFilter(facets)).toEqual({ param: "Location_Country", ids: ["ca"], country: true });
   });
 });
 

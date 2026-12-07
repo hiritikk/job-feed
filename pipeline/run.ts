@@ -34,6 +34,9 @@ export type RunOptions = {
   profile?: Profile | null;
   /** Minor (tier 3) boards are split into this many groups and one group is refreshed per run; default scales with their number. */
   shards?: number;
+  /** Tests: the wall clock used for per-family time budgets (defaults to Date.now), and the budgets themselves. */
+  clock?: () => number;
+  familyBudgetMs?: Partial<Record<string, number>>;
   /** Tests: replaces every built-in adapter. */
   adapterOverrides?: Record<string, () => Promise<RawJob[]>>;
 };
@@ -45,12 +48,16 @@ const ALERT_MAX_POSTING_AGE_DAYS = 7; // older postings that merely appeared in 
 const FAMILY_FAILURE_LIMIT = 0.5;
 // Workday challenges a share of scripted requests (HTTP 429 from its Cloudflare bot check); fewer at once keeps that share low.
 const FAMILY_CONCURRENCY: Partial<Record<string, number>> = { workday: 3 };
+// A family that keeps hitting the bot check must not push the run past the workflow's 30-minute limit (that would publish
+// and alert nothing from any source): after its budget, boards not yet started keep their previous jobs until next run.
+const FAMILY_BUDGET_MS: Partial<Record<string, number>> = { workday: 12 * 60_000 };
+const CARRY_MAX_DAYS = 14; // a board that keeps failing stops vouching for its old jobs after this long
 const MINOR_BOARDS_PER_RUN = 600;
 const RUN_SLOT_MS = 30 * 60_000;
 
 const shardOf = (slug: string, shards: number): number => [...slug].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % shards;
 // Full listings: a job missing from one of these is really gone. Everything else returns only the newest N postings.
-const COMPLETE_SOURCES = new Set(["greenhouse", "lever", "ashby", "workable", "bamboohr", "recruitee", "rippling", "phenom", "atlassian", "simplify", "vanshb03", "speedyapply", "speedyapply_ai", "hanzili", "jobright", "ambicuity", "applyguy"]);
+const COMPLETE_SOURCES = new Set(["greenhouse", "lever", "ashby", "workable", "bamboohr", "recruitee", "rippling", "atlassian", "simplify", "vanshb03", "speedyapply", "speedyapply_ai", "hanzili", "jobright", "ambicuity", "applyguy"]);
 
 type Task = { source: string; run: () => Promise<{ raw: RawJob[]; carried?: Job[]; ok?: boolean; error?: string }> };
 
@@ -89,11 +96,20 @@ function buildTasks(opts: RunOptions, prev: State, firstRun: boolean): Task[] {
         const raw: RawJob[] = [];
         const carried: Job[] = [];
         const failed: string[] = [];
-        const keep = (entry: CompanyEntry) => prev.jobs.filter((j) => !j.closedAt && j.source === family && norm(j.company) === norm(entry.name));
+        const keep = (entry: CompanyEntry) => prev.jobs.filter((j) => !j.closedAt && j.source === family && norm(j.company) === norm(entry.name)
+          && opts.now.getTime() - new Date(j.lastSeenAt).getTime() <= CARRY_MAX_DAYS * DAY);
+        const budget = (opts.familyBudgetMs ?? FAMILY_BUDGET_MS)[family];
+        const deadline = budget === undefined ? Infinity : (opts.clock ?? Date.now)() + budget;
+        const skipped: string[] = [];
         const slot = Math.floor(opts.now.getTime() / RUN_SLOT_MS);
-        const due = entries.filter((e) => firstRun || e.tier <= 2 || shardOf(e.slug, shards) === slot % shards);
+        const due = entries.filter((e) => firstRun || e.tier <= 2 || shardOf(e.slug, shards) === slot % shards).sort((a, b) => a.tier - b.tier);
         for (const entry of entries) if (!due.includes(entry)) carried.push(...keep(entry)); // not this run's turn: keep what we know
         await pool(due, FAMILY_CONCURRENCY[family] ?? 8, async (entry) => {
+          if ((opts.clock ?? Date.now)() > deadline) {
+            skipped.push(entry.name);
+            carried.push(...keep(entry));
+            return;
+          }
           try {
             raw.push(...(await ATS_FETCHERS[family](entry, http)));
           } catch (err) {
@@ -103,6 +119,7 @@ function buildTasks(opts: RunOptions, prev: State, firstRun: boolean): Task[] {
           }
         });
         if (failed.length > 0) console.warn(`${family}: ${failed.length}/${due.length} companies failed: ${failed.slice(0, 5).join("; ")}`);
+        if (skipped.length > 0) console.warn(`${family}: out of time, ${skipped.length} companies left for the next run`);
         // Companies that answered are used even when many others failed (the failed ones keep their previous jobs through
         // `carried`); only a run where nothing answered is treated as a failed source.
         const tooMany = failed.length > due.length * FAMILY_FAILURE_LIMIT;
