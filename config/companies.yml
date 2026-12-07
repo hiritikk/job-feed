@@ -273,6 +273,8 @@
 - { name: "OpenText", ats: phenom, slug: careers.opentext.com, tier: 2, site: us/en }  # 350 jobs, 107 Canada
 - { name: "Air Canada", ats: phenom, slug: careers.aircanada.com, tier: 2, site: ca/en }  # 48 jobs
 - { name: "ATCO", ats: phenom, slug: careers.atco.com, tier: 2, site: global/en }  # Edmonton/Calgary, 85 jobs
+- { name: "OMERS", ats: phenom, slug: careers.omers.com, tier: 2, site: ca/en }  # 44 jobs; tax and investments students
+- { name: "PwC", ats: phenom, slug: jobs-ca.pwc.com, tier: 2, site: ca/en }  # PwC Canada, 190 jobs; campus roles come in season
 
 # --- More boards found 2026-12-06 (verified) ---
 - { name: "Questrade", ats: greenhouse, slug: questrade, tier: 2 }  # 74 jobs, 69 Canada
@@ -283,6 +285,13 @@
 - { name: "Tenstorrent", ats: greenhouse, slug: tenstorrentuniversity, tier: 2 }  # university board, 6 Canada
 - { name: "Ubisoft", ats: smartrecruiters, slug: Ubisoft2, tier: 3 }  # 92 Canada
 - { name: "Tower Research Capital", ats: greenhouse, slug: towerresearchcapital, tier: 2 }  # 7 Canada
+
+# --- Accounting firms, investment managers and credit unions for the finance view (verified 2026-12-06) ---
+- { name: "Crowe MacKay", ats: bamboohr, slug: crowemackay, tier: 3 }  # western Canada accounting firm
+- { name: "Baker Tilly WM", ats: bamboohr, slug: bakertillywm, tier: 3 }  # western Canada accounting firm
+- { name: "Welch LLP", ats: bamboohr, slug: welchllp, tier: 3 }  # accounting co-ops
+- { name: "Picton Mahoney", ats: bamboohr, slug: pictonmahoney, tier: 3 }  # investment interns
+- { name: "Servus Credit Union", ats: workable, slug: servus, tier: 3 }  # Edmonton
 
 # --- Bespoke big-tech career-site adapters ---
 - { name: "Amazon", ats: custom, slug: amazon, tier: 1 }  # bespoke adapter

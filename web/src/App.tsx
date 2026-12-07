@@ -168,6 +168,11 @@ export function App() {
               <li>Open a job to see how its link was checked. Broken links are hidden.</li>
             </ul>
           </details>
+          {filters.view === "fin" && (
+            <p>
+              Many internships here come from <a href="https://coawp.com" target="_blank" rel="noopener noreferrer">coawp.com</a>, which lists Canadian finance and accounting internships and co-ops.
+            </p>
+          )}
           <SourcePanel sources={load.file.sources} now={now} />
         </footer>
       )}

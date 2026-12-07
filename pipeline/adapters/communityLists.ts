@@ -6,6 +6,10 @@
 //  - ambicuity/New-Grad-Jobs (MIT): the README shows 10 rows per category; the full list is the live board's jobs.json
 //    (robots.txt allows all, ~4 MB gzipped, Cloudflare-cached for 4 h)
 //  - ApplyGuy/2027-New-Grad-Jobs: data/new-grad-jobs.json, published as the repo's machine-readable feed
+//  (checked 2026-12-06)
+//  - coawp-com/Canadian-Finance-Internships-2027: listings.json, Canadian finance and accounting internships and co-ops
+//    read from employers' own boards, rewritten every 2 hours; "free to use with a link back to coawp.com" (README),
+//    so the site credits coawp.com wherever these rows show
 //  Not read: zapplyjobs/* (its README forbids resubmitting the listings to aggregators or feeds) and
 //  DereC4/internships-and-newgrad (a re-aggregation of vanshb03 and zapplyjobs rows)
 //  - hanzili/canada_sde_junior_new_grad_position: README.md, one table per category, no dates, Canada only
@@ -161,6 +165,34 @@ export function parseApplyGuy(data: unknown): RawJob[] {
 const RAW = "https://raw.githubusercontent.com";
 
 /** One entry per list so the orchestrator can track each as its own source (one failing never hides the rest). */
+type CoawpRow = {
+  id?: string; company?: string; title?: string; type?: string; category?: string; terms?: string[]; locations?: string[];
+  work_mode?: string; posted?: string; apply_url?: string;
+};
+
+export function parseCoawp(data: unknown): RawJob[] {
+  if (!Array.isArray(data)) throw new Error("coawp: listings.json is not an array");
+  const out: RawJob[] = [];
+  for (const r of data as CoawpRow[]) {
+    if (!r.company || !r.title || !r.apply_url || !/^https?:\/\//.test(r.apply_url)) continue;
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(r.posted ?? "") ? `${r.posted}T00:00:00.000Z` : null;
+    const type = { co_op: "Co-op", internship: "Intern", student_job: "Student" }[r.type ?? ""] ?? "Intern";
+    out.push({
+      source: "coawp",
+      sourceId: r.id ?? r.apply_url,
+      company: r.company,
+      title: r.title,
+      url: r.apply_url,
+      locations: [...(r.locations ?? []), ...(r.work_mode === "remote" ? ["Remote"] : [])],
+      postedAt: day,
+      postedPrecision: day ? "day" : "none",
+      // Read by classifyFinance: every row is a student role; the category names the area when the title does not
+      descriptionHtml: `Employment type: ${type}. Category: ${(r.category ?? "").replace(/_/g, " ")}. Terms: ${(r.terms ?? []).join(", ")}.`,
+    });
+  }
+  return out;
+}
+
 export function communityAdapters(http: Http, now = new Date()): Record<string, () => Promise<RawJob[]>> {
   const speedy = async (repo: string, source: string): Promise<RawJob[]> => {
     const files = ["NEW_GRAD_USA.md", "NEW_GRAD_INTL.md"];
@@ -175,6 +207,7 @@ export function communityAdapters(http: Http, now = new Date()): Record<string, 
     hanzili: async () => parseHanzili(await http.text(`${RAW}/hanzili/canada_sde_junior_new_grad_position/main/README.md`)),
     jobright: async () => parseJobright(await http.text(`${RAW}/jobright-ai/2026-Software-Engineer-New-Grad/master/README.md`), now),
     ambicuity: async () => parseAmbicuity(await http.json("https://jobs.riteshrana.engineer/jobs.json")),
+    coawp: async () => parseCoawp(await http.json(`${RAW}/coawp-com/Canadian-Finance-Internships-2027/main/listings.json`)),
     applyguy: async () => parseApplyGuy(await http.json(`${RAW}/ApplyGuy/2027-New-Grad-Jobs/main/data/new-grad-jobs.json`)),
   };
 }

@@ -16,6 +16,7 @@ GitHub Actions (every 30 min)           Vercel (static site in web/)
 - `pipeline/` fetches, classifies, de-duplicates, diffs and alerts. `config/companies.yml` lists ~510 employers (verified boards plus tier-only names, including a hand-picked list of large employers: Fortune 500, Global 500 and big Canadian corporations), `config/alerts.yml` holds the alert rule, `config/sources.yml` switches sources on and off.
 - Dates carry a precision (`exact`, `day`, `approx`, `none`); the site shows it next to every date and never invents one. "Found by this feed" is always exact.
 - Links are absolute https URLs with tracking removed. Links from lists and aggregators are opened and checked (404/410 or a redirect to a generic page hides the job).
+- The finance and accounting internships view (`?view=fin`) also reads the list at [coawp.com](https://coawp.com) ([Canadian-Finance-Internships-2027](https://github.com/coawp-com/Canadian-Finance-Internships-2027)), which is free to use with a link back to coawp.com; the site credits it on that view.
 - Boards that forbid automated reading (LinkedIn, Indeed, Glassdoor, Wellfound, Job Bank) are not fetched; the site links to their searches. Pages that only serve real browsers (Tesla) are not supported, and the pipeline always identifies itself honestly.
 
 ## Fit ratings (optional)

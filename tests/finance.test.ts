@@ -18,6 +18,8 @@ describe("classifyFinance", () => {
     ["Internal Controls Co-op Student", "audit", null],
     ["Relationship Manager Intern", "banking", null],
     ["Tax Co-op / Articling Student", "tax", null],
+    ["Accounting Coordinator, Intern", "accounting", null],
+    ["Investment Banking Analyst – Energy & Infrastructure, Intern", "banking", null],
     ["Tax Co-op Student, Winter 2027", "tax", "Winter 2027"],
     ["Stagiaire en audit – Été 2027", "audit", "Summer 2027"],
     ["Étudiant(e) — Comptabilité, automne 2027", "accounting", "Fall 2027"],
@@ -40,6 +42,11 @@ describe("classifyFinance", () => {
     "Payroll Administrator - Temporary until Spring 2027", "Accountant, Student Financial Services", "Insurance Advisor - Student Market",
     "Business Development Representative - Winter 2027", "Cybersecurity Analyst Co-op - Risk", "Audit Talent Community - Students",
   ])("not a finance student role: %s", (title) => expect(classifyFinance(title)).toBeNull());
+
+  test("the category in the text names the area when the title does not (coawp, Phenom)", () => {
+    expect(classifyFinance("Analyst, Co-op", "Employment type: Co-op. Category: corporate finance. Terms: Winter 2027.")).toEqual({ area: "finance", term: "Winter 2027" });
+    expect(classifyFinance("Analyst", "Category: corporate finance.")).toBeNull(); // not a student role
+  });
 
   test("an employment type of Intern in the text counts (Phenom sites)", () => {
     expect(classifyFinance("Analyst, Commercial Banking", "Employment type: Intern (Fixed Term). Summer 2027.")).toEqual({ area: "banking", term: "Summer 2027" });

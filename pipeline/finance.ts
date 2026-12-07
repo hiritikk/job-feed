@@ -18,7 +18,8 @@ const STUDENT_TITLE = new RegExp([
 const NOT_STUDENT_ROLE = new RegExp([
   String.raw`\bstudent (loan|banking|services?|advis[oe]r|success|recruit(ment|er|ing)?|experience|affairs|life|financial aid|account)s?\b`,
   String.raw`\b(intern(ship)?|co-?op|student|campus|university) (program )?(coordinator|manager|recruiter|lead|specialist|advisor|partner)\b`,
-  String.raw`\b(recruiter|coordinator|director|head of|vp)\b.*\b(intern(ship)?s?|co-?ops?|students?)\b`,
+  // "Campus Recruiter, Interns" and "Director, Internship Program" but not "Accounting Coordinator, Intern"
+  String.raw`\b(recruiter|coordinator|director|head of|vp)\b.*\b(internships?|interns|co-?ops|students|program)\b`,
   String.raw`\bmanager(,\s*|\s+of\s+(the\s+)?)(intern(ship)?|co-?op|student|campus|university)`,
   String.raw`\bstudent (financial services|market|segment|housing|residence)s?\b`,
   String.raw`\b(talent (community|pool|network)|case competition|general application|expression of interest)\b`,
@@ -62,9 +63,11 @@ export function classifyFinance(title: string, text = ""): FinanceInfo | null {
   if (!(marked || termOnly) || NOT_STUDENT_ROLE.test(title)) return null;
   if (ARTICLING.test(title) && !/\b(co-?op|intern(ship)?)\b/i.test(title)) return null;
   if (/\b(senior|sr\.?|principal|director|head of|vp)\b/i.test(title) && !/\b(intern(ship)?|co-?op|student|stagiaire)\b/i.test(title)) return null;
-  if (classifyRoleType(title) !== "other") return null; // "Software Engineer Intern, Capital Markets" is not this track
+  // "Infrastructure" in a deals or private-equity title is an asset class, not a software team
+  if (classifyRoleType(title.replace(/\binfrastructure\b/gi, "")) !== "other") return null; // "Software Engineer Intern, Capital Markets" is not this track
   if (/\b(engineer(ing)?|developer|scientist|technician|mechanic|nurse|pharmac|teacher|driver|operator|cyber\w*|data (analyst|analytics|science))\b/i.test(title)) return null;
-  const area = AREAS.find(([, re]) => re.test(title))?.[0];
+  const category = /\bcategory:\s*([^.]+)/i.exec(text)?.[1] ?? "";
+  const area = AREAS.find(([, re]) => re.test(title))?.[0] ?? (STUDENT_TYPE.test(text) ? AREAS.find(([, re]) => re.test(category))?.[0] : undefined);
   if (!area) return null;
   return { area, term: titleTerm(title) ?? classifyTerm(text) };
 }
